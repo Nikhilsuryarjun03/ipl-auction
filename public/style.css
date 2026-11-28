@@ -730,3 +730,75 @@ input.code { text-transform: uppercase; letter-spacing: .3em; font-weight: 700; 
 .team-head .tag.out { background: rgba(240,68,82,.14); color: #FF8A94; margin-left: 4px; }
 .set-head .set-name { flex: 1; }
 .set-head .link { font-size: 12px; white-space: nowrap; }
+
+
+/* ---------- IPL animations ---------- */
+/* Stadium floodlights sweeping slowly across the background (cricket only). */
+.flood { position: absolute; top: -20vh; width: 60vw; height: 140vh; opacity: 0; pointer-events: none;
+  background: conic-gradient(from 180deg at 50% 0%, transparent 0deg, rgba(255,244,214,.10) 8deg, rgba(255,244,214,.035) 16deg, transparent 22deg);
+  transform-origin: 50% 0%; mix-blend-mode: screen; }
+body[data-sport="cricket"] .flood { opacity: 1; }
+.flood.l { left: -18vw; animation: sweepL 14s ease-in-out infinite alternate; }
+.flood.r { right: -18vw; animation: sweepR 17s ease-in-out infinite alternate; }
+@keyframes sweepL { from { transform: rotate(-38deg); } to { transform: rotate(-8deg); } }
+@keyframes sweepR { from { transform: rotate(38deg); } to { transform: rotate(8deg); } }
+
+/* A new player walks onto the block: card rises, photo zooms out of a spotlight, a shine sweeps across. */
+.lot-card.enter { animation: lotIn .55s cubic-bezier(.2,.9,.3,1.15); }
+.lot-card.enter .lot-photo { animation: photoIn .7s ease-out; }
+.lot-card.enter .lot-name { animation: nameIn .5s .12s ease-out backwards; }
+.lot-card.enter::after { content: ''; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(105deg, transparent 35%, rgba(255,255,255,.14) 50%, transparent 65%);
+  transform: translateX(-100%); animation: shine 1s .25s ease-out forwards; }
+@keyframes lotIn { from { transform: translateY(18px) scale(.98); opacity: 0; } }
+@keyframes photoIn { from { transform: scale(1.18); filter: brightness(1.8) saturate(.4); opacity: .2; } }
+@keyframes nameIn { from { transform: translateX(-14px); opacity: 0; } }
+@keyframes shine { to { transform: translateX(100%); } }
+
+/* A bid lands: a ring in the bidding team's colour pulses out of the bid card. */
+.bid-card.flash { animation: bidRing .6s ease-out; }
+@keyframes bidRing { from { box-shadow: 0 0 0 0 var(--c, var(--accent)); } to { box-shadow: 0 0 0 14px transparent; } }
+
+/* Right to Match: the card flips in like a card being played. */
+.rtm-panel.flip { animation: cardFlip .5s cubic-bezier(.2,.9,.3,1.2); transform-origin: 50% 0; }
+@keyframes cardFlip { from { transform: perspective(700px) rotateX(-75deg); opacity: 0; } }
+
+/* Sold / unsold stamp with the auctioneer's gavel. */
+#fx { position: fixed; inset: 0; z-index: 60; pointer-events: none; display: grid; place-items: center; }
+.stamp { position: relative; display: grid; place-items: center; animation: stampLife 2.6s ease-in forwards; }
+.stamp-card { display: grid; justify-items: center; gap: 4px; padding: 18px 34px 20px; border-radius: 18px; text-align: center;
+  background: linear-gradient(160deg, var(--c, #2A3350), var(--c2, #151B2E)); color: var(--ink, #fff);
+  border: 3px solid rgba(255,255,255,.85); box-shadow: 0 24px 70px rgba(0,0,0,.55), 0 0 0 8px rgba(255,255,255,.08);
+  transform: rotate(-6deg); animation: stampHit .45s .32s cubic-bezier(.3,1.6,.5,1) backwards; }
+.stamp-word { font-size: clamp(40px, 9vw, 76px); font-weight: 800; letter-spacing: .04em; line-height: 1; text-transform: uppercase;
+  text-shadow: 0 3px 0 rgba(0,0,0,.25); }
+.stamp-name { font-size: 18px; font-weight: 700; }
+.stamp-to { font-size: 14px; opacity: .9; }
+.stamp-price { font-size: 24px; font-weight: 800; margin-top: 2px; }
+.stamp .badge.md { margin-bottom: 4px; }
+.stamp .gavel { position: absolute; width: 96px; height: 96px; top: -62px; right: -54px; z-index: 1;
+  transform-origin: 20% 80%; animation: gavelHit .5s ease-in backwards; filter: drop-shadow(0 8px 14px rgba(0,0,0,.5)); }
+.stamp .gavel svg { width: 100%; height: 100%; }
+.stamp.unsold .stamp-card { background: linear-gradient(160deg, #3A4258, #1B2133); color: #C9D1E4; border-color: rgba(201,209,228,.6);
+  transform: rotate(4deg); }
+@keyframes stampHit { from { transform: rotate(-6deg) scale(2.4); opacity: 0; } }
+@keyframes gavelHit { 0% { transform: rotate(-70deg) translate(30px, -30px); opacity: 0; } 70% { transform: rotate(12deg); opacity: 1; } 100% { transform: rotate(0); } }
+@keyframes stampLife { 0%, 82% { opacity: 1; } 100% { opacity: 0; transform: translateY(-16px); } }
+
+/* Rankings: team cards come in one after another; the champion's trophy bounces. */
+.rank-list.intro .rank-card { animation: lotIn .5s cubic-bezier(.2,.9,.3,1.15) backwards; }
+.rank-list.intro .rank-card:nth-child(2) { animation-delay: .08s; } .rank-list.intro .rank-card:nth-child(3) { animation-delay: .16s; }
+.rank-list.intro .rank-card:nth-child(4) { animation-delay: .24s; } .rank-list.intro .rank-card:nth-child(n+5) { animation-delay: .32s; }
+.trophy { display: inline-block; margin-right: 4px; animation: trophy 1.8s ease-in-out infinite; }
+@keyframes trophy { 0%, 100% { transform: translateY(0) rotate(0); } 20% { transform: translateY(-5px) rotate(-8deg); } 40% { transform: translateY(0) rotate(6deg); } }
+
+/* Home screen: franchise logos rise in one by one. */
+.logo-row .badge { animation: lotIn .5s cubic-bezier(.2,.9,.3,1.15) backwards; }
+.logo-row .badge:nth-child(2) { animation-delay: .05s; } .logo-row .badge:nth-child(3) { animation-delay: .1s; }
+.logo-row .badge:nth-child(4) { animation-delay: .15s; } .logo-row .badge:nth-child(5) { animation-delay: .2s; }
+.logo-row .badge:nth-child(6) { animation-delay: .25s; } .logo-row .badge:nth-child(7) { animation-delay: .3s; }
+.logo-row .badge:nth-child(8) { animation-delay: .35s; } .logo-row .badge:nth-child(9) { animation-delay: .4s; }
+.logo-row .badge:nth-child(n+10) { animation-delay: .45s; }
+
+@media (max-width: 600px) { .stamp .gavel { width: 72px; height: 72px; top: -46px; right: -30px; } .stamp-card { padding: 14px 22px 16px; } }
+@media (prefers-reduced-motion: reduce) { .flood, #fx { display: none; } }

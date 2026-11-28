@@ -1,11 +1,12 @@
-"""Build each player's last-5-IPL-seasons stats from Cricsheet ball-by-ball data.
+"""Build each player's IPL stats, season by season over their whole IPL career, from Cricsheet ball-by-ball data.
 
 Usage: python -I build_form.py <match_json_dir> <people.csv> <names.csv> <catalog.txt> <out.json> [teams.json]
 catalog.txt lines are "Name|ROLE" for every cricketer in the game. Output maps each matched game name to
-its last five IPL seasons (most recent first). teams.json, if given, maps each matched name to the current IPL
+every IPL season they played (most recent first). teams.json, if given, maps each matched name to the current IPL
 franchise they played most matches for (ties go to the more recent), used as the "previous team" for Right to Match
 in the legends auctions."""
 import csv, glob, json, os, re, sys, unicodedata
+from difflib import SequenceMatcher
 from collections import defaultdict
 
 match_dir, people_csv, names_csv, catalog_txt, out_json = sys.argv[1:6]
@@ -91,6 +92,7 @@ last_year = {i: max(y for y in stats[i]) for i in variants}
 
 totals = {i: (sum(x['runs'] for x in stats[i].values()), sum(x['w'] for x in stats[i].values())) for i in variants}
 ROLE = {'name': None}
+NAME = {'name': None}  # the game name being matched
 
 
 def pick(ids):
@@ -111,10 +113,34 @@ RECENT = max(y for i in stats for y in stats[i]) - 3  # "still playing" means an
 # Players listed under a different name in Cricsheet.
 ALIASES = {'Mayank Agarawal': 'Mayank Agarwal', 'Yudhvir Charak': 'Yudhvir Singh', 'Smaran Ravichandaran': 'R Smaran',
            'Sarfaraz Khan': 'SN Khan', 'Lhuan-Dre Pretorious': 'Lhuan-dre Pretorius', 'M Muralidaran': 'M Muralitharan',
-           'PW Hasaranga': 'PWH de Silva', 'Srikar Bharat': 'KS Bharat'}
+           'PW Hasaranga': 'PWH de Silva', 'Srikar Bharat': 'KS Bharat', 'Kamindu Mendis': 'PHKD Mendis',
+           'Jamie Overton': 'J Overton', 'Laxmiratan Shukla': 'LR Shukla'}
+# Players with no IPL games whose names would still loosely match someone who has played.
+NO_IPL = {'Vijay Kumar', 'Sabir Khan', 'Hemang Patel', 'Adarsh Singh'}
+
+
+def spelled_out(name, surname):
+    # the spelled-out names in a name other than the surname, skipping initials ("PVSN", "GHS", "J"):
+    # "Ruturaj Dashrat Gaikwad" -> ruturaj, dashrat; "Suchith J" -> suchith
+    tokens = [t for t in re.split(r'[\s.\-]+', ALIASES.get(name, name)) if t]
+    words = [' '.join(norm(t)) for t in tokens if len(t) > 2 and not (t.isupper() and len(t) <= 4)]
+    return [x for x in words if x and x != surname]
+
+
+def same_person(w, ident):
+    # A loose match also needs a spelled-out name in common, allowing spelling variants and short forms
+    # (Saurav/Sourav, Mohammad/Mohammed, Dan/Daniel), so "Nahid Rana" doesn't become "N Rana" (Nitish Rana).
+    mine = spelled_out(NAME['name'], w[-1])
+    theirs = {g for n in variants[ident] for g in spelled_out(n, w[-1])}
+    if not mine or not theirs:
+        return True  # nothing spelled out on one side to compare
+    alike = lambda a, b: a.startswith(b) or b.startswith(a) or SequenceMatcher(None, a, b).ratio() >= 0.7
+    return any(alike(a, b) for a in mine for b in theirs)
 
 
 def match(name, current):
+    if name in NO_IPL:
+        return None, None
     w = norm(ALIASES.get(name, name))
     ident = pick(by_name.get(' '.join(w), set()))
     if ident:
@@ -127,10 +153,12 @@ def match(name, current):
     # one name contains the other ("Sai Sudharsan" / "B Sai Sudharsan", "Mohd Arshad Khan" / "Arshad Khan")
     if len(w) >= 2:
         hits = {i for kw, ids in keys if len(kw) >= 2 and kw[-1] == w[-1] and (set(w) <= set(kw) or set(kw) <= set(w)) for i in ids}
+        hits = {i for i in hits if same_person(w, i)}
         if hits:
             return pick(hits), 'contains'
     # same surname and first initial ("Jitesh Sharma" / "JM Sharma"); current players prefer someone still playing
     hits = {i for kw, ids in keys if kw[-1] == w[-1] and kw[0][0] == w[0][0] for i in ids}
+    hits = {i for i in hits if same_person(w, i)}
     if current and len(hits) > 1:
         hits = {i for i in hits if last_year[i] >= RECENT}
     if len(hits) == 1:
@@ -146,12 +174,13 @@ with open(catalog_txt, encoding='utf-8') as fh:
         if not name or name in out:
             continue
         ROLE['name'] = parts[1] if len(parts) > 1 else None
+        NAME['name'] = name
         ident, kind = match(name, current)
         if not ident:
             unmatched.append(name)
             continue
         how[kind] += 1
-        played = sorted((y for y, s in stats[ident].items() if s['m']), reverse=True)[:5]
+        played = sorted((y for y, s in stats[ident].items() if s['m']), reverse=True)
         out[name] = [dict(y=y, **stats[ident][y]) for y in played]
         if team_games[ident]:
             teams_out[name] = max(team_games[ident].items(), key=lambda kv: (kv[1][0], kv[1][1]))[0]

@@ -1,6 +1,6 @@
 ﻿order,id,name,role,basePrice,country,isCapped,isOverseas,set,previousTeam,stat_matches
 1,prithvi-shaw,Prithvi Shaw,Batsman,75,IND,true,false,BA1,,
-2,cameron-green,Cameron Green,Batsman,200,AUS,true,true,BA1,,
+2,cameron-green,Cameron Green,All-Rounder,200,AUS,true,true,BA1,,
 3,david-miller,David Miller,Batsman,200,SA,true,true,BA1,LSG,141
 4,sarfaraz-khan,Sarfaraz Khan,Batsman,75,IND,true,false,BA1,,
 5,jake-fraser-mcgurk,Jake Fraser-McGurk,Batsman,200,AUS,true,true,BA1,DC,15

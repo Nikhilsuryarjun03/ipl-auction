@@ -54,17 +54,17 @@ After the auction, once every team has announced a full XI, the host clicks **Ra
 
 - **Cricket:** top order (1–3), middle and finishing (4–7), bowling attack (best 5 bowling options), all-round depth,
   IPL experience (matches) and team balance (wicket-keeper, 5+ bowling options, 6+ batters, pace and spin, Impact Player).
-  Each player is rated out of 100 (no one can reach 100) on their **last five IPL seasons**, built from Cricsheet's free
-  ball-by-ball data (cricsheet.org) into `data/ipl_form.json`:
+  Each player is rated out of 100 (no one can reach 100) on their **whole IPL career**, built from Cricsheet's free
+  ball-by-ball data (cricsheet.org) into `data/ipl_career.json`:
   - batting = 100 / (1 + 1200 / (average × strike rate))
   - bowling = 100 / (1 + 0.35 × economy × bowling strike rate / (100 + wickets))
   - all-rounder = 100 / (1 + 4 × economy × bowling strike rate / (batting average × batting strike rate))
 
-  A full rating needs a minimum IPL record (last five seasons or whole career, whichever is higher): 1000 runs for
+  A full rating needs a minimum IPL record (ball-by-ball career or player-list career, whichever is higher): 1000 runs for
   batting, 80 wickets for bowling, and 500 runs plus 40 wickets for an all-rounder rating. Below that, batting and
   bowling ratings are scaled down in proportion (500 runs = half the batting rating), and there is no all-rounder rating.
 
-  Players with fewer than 100 balls faced / 120 balls bowled in those seasons use their career stats from the player
+  Players with fewer than 100 balls faced / 120 balls bowled in the ball-by-ball data use their career stats from the player
   lists, or an estimate from their base price. The rankings page compares every aspect side by side, lists the best
   batters, bowlers and all-rounders across all XIs, and shows each player's numbers.
 - **Football:** goalkeeper, defence, midfield, attack, overall quality (ratings) and balance (one keeper, a sensible formation,
@@ -75,7 +75,7 @@ and balance issues. If an XI changes afterwards, the host can rank again.
 
 To refresh the season data after a new IPL season: download `ipl_json.zip`, `people.csv` and `names.csv` from
 cricsheet.org, unzip the matches into a folder, list the game's cricketers as `Name|ROLE|current` lines in a text file,
-and run `python tools/build_form.py <matches folder> people.csv names.csv <players.txt> data/ipl_form.json data/ipl_teams.json`.
+and run `python tools/build_form.py <matches folder> people.csv names.csv <players.txt> data/ipl_career.json data/ipl_teams.json`.
 
 ## Host controls
 The host can remove a player from the room (Remove, next to their name). During the auction their team is freed and

@@ -59,7 +59,8 @@ const localPhoto = name => {
 
 // Short names in the legends list ("V Kohli", "RG Sharma") reuse a known player's photo when exactly one
 // known player has the same surname, first initial and a compatible role, so "R Sharma" the leg-spinner
-// never gets Rohit Sharma's face.
+// never gets Rohit Sharma's face. Names with a full first name must match exactly, so "Sandeep Sharma" never
+// gets Suyash Sharma's face; list spelling variants ("Mohammad Siraj") in photos.json as their own entries.
 const norm = s => s.toLowerCase().replace(/\./g, '').replace(/\s+/g, ' ').trim();
 const roleOf = new Map([...MEGA, ...UPGRADED].map(p => [norm(p.name), p.role]));
 const compatible = (a, b) => a === b || a === 'AR' || b === 'AR' || (a !== 'BOWL' && b !== 'BOWL');
@@ -70,6 +71,7 @@ function photoName(name, role, fuzzy) {
   const words = norm(name).split(' '), surname = words[words.length - 1];
   const exact = photoKeys.find(([, w]) => w.join(' ') === words.join(' '));
   if (exact) return exact[0];
+  if (!/^([A-Z]\.?)+$/.test(name.trim().split(/\s+/)[0])) return '';
   const hits = photoKeys.filter(([k, w]) => w[w.length - 1] === surname && w[0][0] === words[0][0]
     && (!roleOf.has(norm(k)) || compatible(roleOf.get(norm(k)), role)));
   return hits.length === 1 ? hits[0][0] : '';
@@ -99,11 +101,11 @@ const typeByName = new Map();
 [...MEGA, ...MOCK_POOL, ...UPGRADED].forEach(p => p.bowlType && typeByName.set(norm(p.name), p.bowlType));
 const bowlTypeFor = p => p.bowlType || typeByName.get(norm(p.name)) || null;
 
-// Recent form: each player's last five IPL seasons, built from Cricsheet ball-by-ball data by
-// tools/build_form.py into data/ipl_form.json. Summed here into one line per player.
+// IPL career: every IPL season each player played, built from Cricsheet ball-by-ball data by
+// tools/build_form.py into data/ipl_career.json. Summed here into one line per player.
 let FORM = {};
-try { FORM = require('./data/ipl_form.json'); } catch {}
-function recentForm(name) {
+try { FORM = require('./data/ipl_career.json'); } catch {}
+function iplCareer(name) {
   const seasons = FORM[name];
   if (!seasons?.length) return null;
   const sum = k => seasons.reduce((s, x) => s + x[k], 0);
@@ -122,7 +124,7 @@ try { IPL_TEAMS = require('./data/ipl_teams.json'); } catch {}
 for (const p of [...LEGENDS, ...UPGRADED]) if (!p.prevTeam && IPL_TEAMS[p.name]) { p.prevTeam = IPL_TEAMS[p.name]; p.teamIsMain = true; }
 
 const PLAYERS = [
-  ...[...MEGA, ...EXTRA, ...LEGENDS, ...UPGRADED].map(p => withPhoto({ ...p, sport: 'cricket', stats: careerStats(p), bowlType: bowlTypeFor(p), form: recentForm(p.name) }, true)),
+  ...[...MEGA, ...EXTRA, ...LEGENDS, ...UPGRADED].map(p => withPhoto({ ...p, sport: 'cricket', stats: careerStats(p), bowlType: bowlTypeFor(p), form: iplCareer(p.name) }, true)),
   ...FOOTBALL.map(p => withPhoto({ ...p, sport: 'football' }, false))
 ];
 const byId = new Map(PLAYERS.map(p => [p.id, p]));

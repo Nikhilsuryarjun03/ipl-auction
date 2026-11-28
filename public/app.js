@@ -18,6 +18,9 @@ const openTeams = new Set(); // teams expanded in the Teams panel
 let tradeDraft = null;     // offer being built: { to, give: [ids], get: [ids], giveCash, getCash }
 let lastSold = '';
 let lastBid = null;
+let lastLotId = null;   // a new player on the block plays the entrance animation once
+let lastRtmStep = '';   // a new Right to Match step flips the RTM card in once
+let shownRanking = 0;   // the rankings page animates in once per ranking
 
 function load() { try { return JSON.parse(localStorage.getItem(KEY)); } catch { return null; } }
 function save(s) { session = s; try { s ? localStorage.setItem(KEY, JSON.stringify(s)) : localStorage.removeItem(KEY); } catch {} }
@@ -559,7 +562,8 @@ function rtmPanel() {
   let title, body, actions = '';
   if (r.step === 'offer') {
     title = `${prev.name} can use Right to Match`;
-    body = `${esc(lot)} played for ${esc(r.team)} last season. ${esc(r.winner)} won the bidding at <b>${fmt(r.price)}</b>.`;
+    const link = state.lot.teamIsMain ? `played most of their IPL matches for ${esc(r.team)}` : `played for ${esc(r.team)} last season`;
+    body = `${esc(lot)} ${link}. ${esc(r.winner)} won the bidding at <b>${fmt(r.price)}</b>.`;
     if (mine === r.team) actions = `<button class="btn primary" data-act="rtm" data-a="use">Use RTM at ${fmt(r.price)}</button>
       <button class="btn" data-act="rtm" data-a="decline">Decline</button>`;
   } else if (r.step === 'raise') {
@@ -577,7 +581,9 @@ function rtmPanel() {
       <button class="btn" data-act="rtm" data-a="decline">Decline</button>`;
   }
   const waiting = team(rtmDecider(state));
-  return `<div class="rtm-panel" style="${teamVars(prev)}">
+  const stepKey = `${state.lot.id}-${r.step}-${r.price}`, flip = stepKey !== lastRtmStep;
+  lastRtmStep = stepKey;
+  return `<div class="rtm-panel ${flip ? 'flip' : ''}" style="${teamVars(prev)}">
     <div class="rtm-head">${badge(prev, 'sm')}<span class="rtm-label">Right to Match</span><span class="muted small">${esc(r.team)} has ${prev.rtmLeft} card${prev.rtmLeft === 1 ? '' : 's'} left</span></div>
     <strong class="rtm-title">${esc(title)}</strong>
     <p class="muted small">${body}</p>
@@ -607,12 +613,15 @@ function auctionView() {
   const soldTo = r?.sold && team(r.teamId);
   const bump = state.bid != null && state.bid !== lastBid;
   lastBid = state.bid;
+  // One-shot animations: the page re-renders on every update (chat too), so only flag them when something changed.
+  const fresh = lot && lot.id !== lastLotId;
+  lastLotId = lot?.id ?? null;
   app.innerHTML = `${topBar()}
   <main class="page">
     <div class="auction">
       <section class="stage">
         ${lot ? `
-        <article class="card lot-card" ${lead ? `style="${teamVars(lead)}"` : ''}>
+        <article class="card lot-card ${fresh ? 'enter' : ''}" ${lead ? `style="${teamVars(lead)}"` : ''}>
           <div class="lot-photo">${avatar(lot, 'photo')}</div>
           <div class="lot-body">
             <div class="lot-top">
@@ -635,7 +644,7 @@ function auctionView() {
           </div>
         </article>
 
-        <article class="card bid-card" id="bidCard">
+        <article class="card bid-card ${bump && lead ? 'flash' : ''}" id="bidCard" ${lead ? `style="${teamVars(lead)}"` : ''}>
           ${state.paused ? '<div class="banner paused">Auction paused by the host</div>' : ''}
           ${r ? (r.sold
             ? `<div class="banner sold" style="${teamVars(soldTo)}">${badge(soldTo, 'sm')}<span><b>Sold</b> to ${esc(soldTo.name)}${r.rtm ? ' <span class="rtm-tag">using RTM</span>' : ''}</span><b class="banner-amt">${fmt(r.price)}</b></div>`
@@ -984,8 +993,8 @@ const tone = score => (score >= 70 ? 'good' : score >= 45 ? 'mid' : 'low');
 // Player ratings come from 100 / (1 + x) formulas and mostly fall between 40 and 90.
 const rateTone = score => (score >= 78 ? 'good' : score >= 58 ? 'mid' : 'low');
 
-// Each player's numbers behind the ranking: last five IPL seasons where available.
-const BASIS = { form: 'Last 5 seasons', career: 'IPL career', estimate: 'Estimated (no IPL data)' };
+// Each player's numbers behind the ranking: whole IPL career where available.
+const BASIS = { form: 'IPL career', career: 'Career (player list)', estimate: 'Estimated (no IPL data)' };
 const num = v => (v == null ? '–' : v);
 function formTable(players) {
   return `<details class="form-details">
@@ -1014,13 +1023,15 @@ function bestPerformers(results) {
   const bowlStat = p => (p.basis === 'estimate' ? 'estimated' : `${num(p.w)} wkts · econ ${num(p.econ)} · ${p.span}`);
   const arStat = p => (p.basis === 'estimate' ? 'estimated' : `${num(p.runs)} runs · ${num(p.w)} wkts · ${p.span}`);
   return `<section class="card best-perf">
-    <div class="card-head"><h2>Best performers</h2><span class="muted small">Rated on their last 5 IPL seasons</span></div>
+    <div class="card-head"><h2>Best performers</h2><span class="muted small">Rated on their IPL career</span></div>
     <div class="bp-grid">${list('bat', 'Batters', batStat)}${list('bowl', 'Bowlers', bowlStat)}${list('ar', 'All-rounders', arStat)}</div>
   </section>`;
 }
 
 function rankingPage() {
   const { results, stale } = state.ranking;
+  const intro = state.ranking.at !== shownRanking;
+  shownRanking = state.ranking.at;
   const aspects = results[0].aspects.map(a => a.key);
   const label = k => results[0].aspects.find(a => a.key === k).label;
   const best = Object.fromEntries(aspects.map(k => [k, Math.max(...results.map(r => r.aspects.find(a => a.key === k).score))]));
@@ -1029,7 +1040,7 @@ function rankingPage() {
     <div class="page-head"><div><h1>Team rankings</h1>
       <p class="muted">Every ${XI()} scored 0–100 on each aspect, then combined. ${isFootball()
         ? 'Based on player ratings, positions and formation.'
-        : 'Each player is rated out of 100 on their last five IPL seasons from Cricsheet ball-by-ball data: batting from average × strike rate, bowling from economy, strike rate and wickets, and all-rounders from both. A full rating needs 1000 IPL runs (batting), 80 wickets (bowling), or 500 runs and 40 wickets (all-rounder); below that it is scaled down. Players without enough recent IPL games use their career stats, or an estimate from their base price.'}</p></div></div>
+        : 'Each player is rated out of 100 on their whole IPL career from Cricsheet ball-by-ball data: batting from average × strike rate, bowling from economy, strike rate and wickets, and all-rounders from both. A full rating needs 1000 IPL runs (batting), 80 wickets (bowling), or 500 runs and 40 wickets (all-rounder); below that it is scaled down. Players with too few IPL games there use the career stats from the player list, or an estimate from their base price.'}</p></div></div>
     ${stale ? `<div class="banner paused">Some ${XI()}s changed after this ranking. ${isHost() ? '<button class="link accent" data-act="rank">Rank again</button>' : 'The host can rank again.'}</div>` : ''}
     ${subNav()}
     <section class="card compare">
@@ -1048,12 +1059,12 @@ function rankingPage() {
       </table></div>
     </section>
     ${state.ranking.results[0].players ? bestPerformers(results) : ''}
-    <div class="rank-list">
+    <div class="rank-list ${intro ? 'intro' : ''}">
       ${results.map(r => {
         const t = team(r.teamId);
         return `<section class="card rank-card ${r.rank === 1 ? 'first' : ''}" style="${teamVars(t)}">
           <div class="rank-top">
-            <span class="rank-no">#${r.rank}</span>
+            <span class="rank-no">${r.rank === 1 ? '<span class="trophy" aria-hidden="true">🏆</span>' : ''}#${r.rank}</span>
             ${badge(t, 'md')}
             <div class="th-text"><h3>${esc(t.name)}</h3><span>${esc(t.owner || '')}</span></div>
             <div class="rank-score"><b>${r.overall}</b><span>/100</span></div>
@@ -1290,12 +1301,36 @@ function editXI(act, id) {
 // ---------- celebrations ----------
 function celebrate() {
   const r = state.result;
-  const key = r?.sold ? `${state.lot?.id}-${r.teamId}` : '';
+  const key = r ? `${state.lot?.id}-${r.sold ? r.teamId : 'unsold'}` : '';
   if (key && key !== lastSold && state.phase === 'auction') {
-    const t = team(r.teamId);
-    confetti([t.color, t.alt || t.color, '#F5B841', '#FFFFFF']);
+    if (r.sold) {
+      const t = team(r.teamId);
+      confetti([t.color, t.alt || t.color, '#F5B841', '#FFFFFF']);
+      stamp(`<span class="gavel">${GAVEL}</span>
+        <div class="stamp-card">${badge(t, 'md')}<b class="stamp-word">Sold!</b>
+          <span class="stamp-name">${esc(state.lot.name)}</span>
+          <span class="stamp-to">to ${esc(t.name)}${r.rtm ? ' <span class="rtm-tag">using RTM</span>' : ''}</span>
+          <span class="stamp-price">${fmt(r.price)}</span></div>`, 'sold', teamVars(t));
+    } else {
+      stamp(`<div class="stamp-card"><b class="stamp-word">Unsold</b><span class="stamp-name">${esc(state.lot.name)}</span></div>`, 'unsold');
+    }
   }
   lastSold = key;
+}
+
+// The auctioneer's gavel and a "Sold!" stamp over the page, in the buying team's colours. It lives outside #app,
+// so re-renders don't restart it, and it never takes clicks.
+const GAVEL = `<svg viewBox="0 0 64 64" aria-hidden="true"><g transform="rotate(-35 32 32)">
+  <rect x="14" y="10" width="30" height="14" rx="3" fill="#C98A3C" stroke="#5A3A12" stroke-width="2"/>
+  <rect x="11" y="12" width="5" height="10" rx="1.5" fill="#E2B36A"/><rect x="42" y="12" width="5" height="10" rx="1.5" fill="#E2B36A"/>
+  <rect x="26.5" y="24" width="5" height="32" rx="2.5" fill="#8C5A23" stroke="#5A3A12" stroke-width="1.5"/></g></svg>`;
+let fxTimer = null;
+function stamp(html, kind, style = '') {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const fx = document.getElementById('fx');
+  clearTimeout(fxTimer);
+  fx.innerHTML = `<div class="stamp ${kind}" style="${style}">${html}</div>`;
+  fxTimer = setTimeout(() => (fx.innerHTML = ''), 2600);
 }
 
 function confetti(colors) {

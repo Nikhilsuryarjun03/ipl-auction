@@ -24,7 +24,7 @@
 23,LEG013,F du Plessis,Batsman,200,South Africa,true,true,ELITE_BAT,154,4773,35.09,135.78,39,0,,,,
 24,LEG022,SS Iyer,Batsman,180,India,true,false,ELITE_BAT,133,3731,34.22,133.34,27,0,,,,
 25,LEG019,MK Pandey,Batsman,200,India,true,false,ELITE_BAT,174,3942,29.41,121.51,22,1,,,,
-26,LEG011,RV Uthappa,Batsman,200,India,true,false,ELITE_BAT,205,4952,27.51,130.35,27,0,,,,
+26,LEG011,RV Uthappa,Wicket-Keeper,200,India,true,false,ELITE_BAT,205,4952,27.51,130.35,27,0,,,,
 27,LEG018,JC Buttler,Wicket-Keeper,200,England,true,true,ELITE_WK,121,4120,40,149.38,24,7,,,,
 28,LEG030,WP Saha,Wicket-Keeper,180,India,true,false,ELITE_WK,170,2934,24.24,127.56,13,1,,,,
 29,LEG012,KD Karthik,Wicket-Keeper,200,India,true,false,ELITE_WK,257,4842,26.31,135.36,22,0,,,,
@@ -43,7 +43,7 @@
 42,LEG083,BJ Hodge,Batsman,100,Australia,true,true,STAR_BAT,66,1400,33.33,125.22,6,0,,,,
 43,LEG084,SC Ganguly,Batsman,100,India,true,false,STAR_BAT,59,1349,25.45,106.8,7,0,,,,
 44,LEG071,R Parag,Batsman,100,India,true,false,STAR_BAT,84,1566,26.1,141.84,7,0,,,,
-45,LEG060,Abhishek Sharma,Batsman,120,India,true,false,STAR_BAT,77,1816,27.1,163.01,9,1,,,,
+45,LEG060,Abhishek Sharma,All-Rounder,120,India,true,false,STAR_BAT,77,1816,27.1,163.01,9,1,,,,
 46,LEG053,AC Gilchrist,Wicket-Keeper,120,Australia,true,true,STAR_BAT,80,2069,27.22,138.39,11,2,,,,
 47,LEG058,PP Shaw,Batsman,120,India,true,false,STAR_BAT,79,1892,23.94,147.46,14,0,,,,
 48,LEG051,KS Williamson,Batsman,120,New Zealand,true,true,STAR_BAT,79,2128,35.46,125.61,18,0,,,,
@@ -60,14 +60,14 @@
 59,LEG067,MK Tiwary,Batsman,120,India,true,false,STAR_BAT,98,1695,28.72,116.97,7,0,,,,
 60,LEG049,R Dravid,Batsman,150,India,true,false,STAR_BAT,89,2174,28.23,115.51,11,0,,,,
 61,LEG076,SS Tiwary,Batsman,100,India,true,false,STAR_BAT,93,1494,28.73,120.09,8,0,,,,
-62,LEG062,DPMD Jayawardene,Wicket-Keeper,120,Sri Lanka,true,true,STAR_BAT,80,1802,28.6,123.25,10,1,,,,
+62,LEG062,DPMD Jayawardene,Batsman,120,Sri Lanka,true,true,STAR_BAT,80,1802,28.6,123.25,10,1,,,,
 63,LEG042,SPD Smith,Batsman,150,Australia,true,true,STAR_BAT,103,2485,34.51,128.09,11,1,,,,
 64,LEG033,PA Patel,Wicket-Keeper,150,India,true,false,STAR_BAT,139,2848,22.6,120.78,13,0,,,,
 65,LEG031,BB McCullum,Batsman,150,New Zealand,true,true,STAR_BAT,109,2880,27.69,131.74,13,2,,,,
 66,LEG063,B Sai Sudharsan,Batsman,120,India,true,false,STAR_BAT,40,1793,49.8,145.89,12,2,,,,
 67,LEG082,EJG Morgan,Batsman,100,England,true,true,STAR_BAT,83,1405,22.66,122.6,5,0,,,,
 68,LEG073,NV Ojha,Wicket-Keeper,100,India,true,false,STAR_BAT,113,1554,20.72,118.35,6,0,,,,
-69,LEG036,Yuvraj Singh,Batsman,150,India,true,false,STAR_BAT,132,2750,24.77,129.71,13,0,,,,
+69,LEG036,Yuvraj Singh,All-Rounder,150,India,true,false,STAR_BAT,132,2750,24.77,129.71,13,0,,,,
 70,LEG080,S Badrinath,Batsman,100,India,true,false,STAR_BAT,95,1441,30.65,118.89,11,0,,,,
 71,LEG045,DR Smith,Batsman,150,West Indies,true,true,STAR_BAT,91,2385,28.39,135.2,17,0,,,,
 72,LEG077,SO Hetmyer,Batsman,100,West Indies,true,true,STAR_BAT,86,1482,29.05,151.84,5,0,,,,
@@ -75,7 +75,7 @@
 74,LEG046,SR Tendulkar,Batsman,150,India,true,false,STAR_BAT,78,2334,34.83,119.81,13,1,,,,
 75,LEG035,MA Agarwal,Batsman,150,India,true,false,STAR_BAT,131,2756,22.96,133.52,13,1,,,,
 76,LEG066,Mandeep Singh,Batsman,120,India,true,false,STAR_BAT,111,1706,20.8,122.91,6,0,,,,
-77,LEG054,JP Duminy,Batsman,120,South Africa,true,true,STAR_BAT,83,2029,39.78,124.02,14,0,,,,
+77,LEG054,JP Duminy,All-Rounder,120,South Africa,true,true,STAR_BAT,83,2029,39.78,124.02,14,0,,,,
 78,LEG075,DJ Hooda,Batsman,100,India,true,false,STAR_BAT,125,1496,17.6,127.64,8,0,,,,
 79,LEG047,N Pooran,Wicket-Keeper,150,West Indies,true,true,STAR_BAT,90,2293,34.22,168.97,14,0,,,,
 80,LEG081,AK Markram,Batsman,100,South Africa,true,true,STAR_BAT,57,1440,31.3,135.08,10,0,,,,
@@ -100,7 +100,7 @@
 99,LEG098,RK Singh,Batsman,80,India,true,false,CLASSIC_BAT,59,1099,30.52,145.17,4,0,,,,
 100,LEG086,DJ Hussey,Batsman,80,Australia,true,true,CLASSIC_BAT,64,1322,26.97,122.97,5,0,,,,
 101,LEG088,MR Marsh,Batsman,80,Australia,true,true,CLASSIC_BAT,55,1292,27.48,142.92,9,1,,,,
-102,LEG087,Prabhsimran Singh,Batsman,80,India,true,false,CLASSIC_BAT,51,1305,25.58,151.92,7,1,,,,
+102,LEG087,Prabhsimran Singh,Wicket-Keeper,80,India,true,false,CLASSIC_BAT,51,1305,25.58,151.92,7,1,,,,
 103,LEG097,ML Hayden,Batsman,80,Australia,true,true,CLASSIC_BAT,32,1107,36.9,137.51,8,0,,,,
 104,LEG099,M Vohra,Batsman,80,India,true,false,CLASSIC_BAT,56,1083,22.1,130.63,3,0,,,,
 105,LEG096,RM Patidar,Batsman,80,India,true,false,CLASSIC_BAT,42,1111,30.86,154.3,9,1,,,,
@@ -132,7 +132,7 @@
 131,LEG140,M Morkel,Bowler,150,South Africa,true,true,STAR_BOWL,70,,27.12,,,,77,7.69,4/20,1
 132,LEG164,S Gopal,Bowler,100,India,true,false,STAR_BOWL,52,,25.94,,,,52,8.16,4/16,1
 133,LEG142,RD Chahar,Bowler,120,India,true,false,STAR_BOWL,79,,28.66,,,,75,7.72,4/27,1
-134,LEG154,Shakib Al Hasan,Bowler,120,Bangladesh,true,true,STAR_BOWL,71,,29.19,,,,63,7.43,3/17,0
+134,LEG154,Shakib Al Hasan,All-Rounder,120,Bangladesh,true,true,STAR_BOWL,71,,29.19,,,,63,7.43,3/17,0
 135,LEG160,S Kaul,Bowler,100,India,true,false,STAR_BOWL,55,,29.98,,,,58,8.63,4/29,1
 136,LEG130,RP Singh,Bowler,150,India,true,false,STAR_BOWL,82,,25.97,,,,90,7.9,4/22,2
 137,LEG133,DL Chahar,Bowler,150,India,true,false,STAR_BOWL,95,,29.51,,,,88,8.13,4/13,2
