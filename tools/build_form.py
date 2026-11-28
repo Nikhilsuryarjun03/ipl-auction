@@ -1,12 +1,21 @@
 """Build each player's last-5-IPL-seasons stats from Cricsheet ball-by-ball data.
 
-Usage: python -I build_form.py <match_json_dir> <people.csv> <names.csv> <catalog.txt> <out.json>
+Usage: python -I build_form.py <match_json_dir> <people.csv> <names.csv> <catalog.txt> <out.json> [teams.json]
 catalog.txt lines are "Name|ROLE" for every cricketer in the game. Output maps each matched game name to
-its last five IPL seasons (most recent first)."""
+its last five IPL seasons (most recent first). teams.json, if given, maps each matched name to the current IPL
+franchise they played most matches for (ties go to the more recent), used as the "previous team" for Right to Match
+in the legends auctions."""
 import csv, glob, json, os, re, sys, unicodedata
 from collections import defaultdict
 
 match_dir, people_csv, names_csv, catalog_txt, out_json = sys.argv[1:6]
+teams_json = sys.argv[6] if len(sys.argv) > 6 else None
+
+# Cricsheet team names of today's ten franchises (older names included); defunct teams are left out.
+FRANCHISE = {'Chennai Super Kings': 'CSK', 'Mumbai Indians': 'MI', 'Royal Challengers Bangalore': 'RCB',
+             'Royal Challengers Bengaluru': 'RCB', 'Kolkata Knight Riders': 'KKR', 'Sunrisers Hyderabad': 'SRH',
+             'Delhi Daredevils': 'DC', 'Delhi Capitals': 'DC', 'Rajasthan Royals': 'RR', 'Kings XI Punjab': 'PBKS',
+             'Punjab Kings': 'PBKS', 'Gujarat Titans': 'GT', 'Lucknow Super Giants': 'LSG'}
 
 NOT_BOWLER_WICKET = {'run out', 'retired hurt', 'retired out', 'obstructing the field', 'retired not out'}
 
@@ -16,6 +25,7 @@ def blank():
 
 
 stats = defaultdict(lambda: defaultdict(blank))  # identifier -> year -> totals
+team_games = defaultdict(lambda: defaultdict(lambda: [0, 0]))  # identifier -> franchise -> [matches, last year]
 for path in glob.glob(os.path.join(match_dir, '*.json')):
     with open(path, encoding='utf-8') as fh:
         d = json.load(fh)
@@ -23,9 +33,12 @@ for path in glob.glob(os.path.join(match_dir, '*.json')):
     year = int(info['dates'][0][:4])
     reg = info.get('registry', {}).get('people', {})
     pid = lambda n: reg.get(n, 'name:' + n)
-    for team_players in info.get('players', {}).values():
+    for team_name, team_players in info.get('players', {}).items():
         for n in team_players:
             stats[pid(n)][year]['m'] += 1
+            if team_name in FRANCHISE:
+                g = team_games[pid(n)][FRANCHISE[team_name]]
+                g[0] += 1; g[1] = max(g[1], year)
     for inn_no, inn in enumerate(d.get('innings', [])):
         batted = set()
         for over in inn.get('overs', []):
@@ -97,7 +110,8 @@ RECENT = max(y for i in stats for y in stats[i]) - 3  # "still playing" means an
 
 # Players listed under a different name in Cricsheet.
 ALIASES = {'Mayank Agarawal': 'Mayank Agarwal', 'Yudhvir Charak': 'Yudhvir Singh', 'Smaran Ravichandaran': 'R Smaran',
-           'Sarfaraz Khan': 'SN Khan', 'Lhuan-Dre Pretorious': 'Lhuan-dre Pretorius'}
+           'Sarfaraz Khan': 'SN Khan', 'Lhuan-Dre Pretorious': 'Lhuan-dre Pretorius', 'M Muralidaran': 'M Muralitharan',
+           'PW Hasaranga': 'PWH de Silva', 'Srikar Bharat': 'KS Bharat'}
 
 
 def match(name, current):
@@ -124,7 +138,7 @@ def match(name, current):
     return None, None
 
 
-out, unmatched, how = {}, [], defaultdict(int)
+out, teams_out, unmatched, how = {}, {}, [], defaultdict(int)
 with open(catalog_txt, encoding='utf-8') as fh:
     for line in fh:
         parts = line.strip().split('|')
@@ -139,8 +153,14 @@ with open(catalog_txt, encoding='utf-8') as fh:
         how[kind] += 1
         played = sorted((y for y, s in stats[ident].items() if s['m']), reverse=True)[:5]
         out[name] = [dict(y=y, **stats[ident][y]) for y in played]
+        if team_games[ident]:
+            teams_out[name] = max(team_games[ident].items(), key=lambda kv: (kv[1][0], kv[1][1]))[0]
 with open(out_json, 'w', encoding='utf-8') as fh:
     json.dump(out, fh, separators=(',', ':'), ensure_ascii=False)
+if teams_json:
+    with open(teams_json, 'w', encoding='utf-8') as fh:
+        json.dump(teams_out, fh, separators=(',', ':'), ensure_ascii=False, sort_keys=True)
+    print(f'teams for {len(teams_out)} players')
 seasons = sorted({y for i in stats for y in stats[i]})
 print(f'seasons {seasons[0]}-{seasons[-1]}; matched {len(out)} ({dict(how)}); unmatched {len(unmatched)}')
 print('unmatched sample:', unmatched[:40])

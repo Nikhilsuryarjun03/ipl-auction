@@ -645,7 +645,8 @@ input.code { text-transform: uppercase; letter-spacing: .3em; font-weight: 700; 
 .form-table tr.estimate td { color: var(--faint); }
 .good-text { color: var(--ok); } .mid-text { color: var(--accent); } .low-text { color: #FF8A94; }
 .best-perf { margin-bottom: 16px; }
-.bp-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; padding: 0 16px 14px; }
+.bp-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; padding: 0 16px 14px; }
+@media (max-width: 900px) { .bp-grid { grid-template-columns: 1fr 1fr; } }
 .bp-col h3 { font-size: 13px; text-transform: uppercase; letter-spacing: .05em; color: var(--dim); margin-bottom: 6px; }
 .bp-col ol { list-style: none; margin: 0; padding: 0; }
 .bp-col li { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid var(--border); }
@@ -723,3 +724,9 @@ input.code { text-transform: uppercase; letter-spacing: .3em; font-weight: 700; 
   .mp-grid { grid-template-columns: 1fr; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+/* host: remove a team, bring a set up next */
+.squad-groups .remove-team { justify-self: start; }
+.team-head .tag.out { background: rgba(240,68,82,.14); color: #FF8A94; margin-left: 4px; }
+.set-head .set-name { flex: 1; }
+.set-head .link { font-size: 12px; white-space: nowrap; }

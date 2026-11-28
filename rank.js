@@ -1,7 +1,10 @@
 // Team rankings after the auction, from each team's Playing XI (cricket) or Starting XI (football).
-// Every aspect is scored 0–100, then weighted into an overall score. Cricketers are rated on their last five
-// IPL seasons (p.form, from Cricsheet ball-by-ball data); without enough recent games, on their IPL career stats
-// from the player lists; failing that, on an estimate from base price and role.
+// Every aspect is scored 0–100, then weighted into an overall score. Cricketers are rated with
+//   batting     100 / (1 + 1200 / (avg × SR))
+//   bowling     100 / (1 + 0.35 × econ × bowling SR / (100 + wickets))
+//   all-rounder 100 / (1 + 4 × econ × bowling SR / (batting avg × batting SR))
+// on their last five IPL seasons (p.form, from Cricsheet ball-by-ball data); without enough recent games, on their
+// IPL career stats from the player lists; failing that, on an estimate from base price and role.
 
 const clamp01 = x => Math.max(0, Math.min(1, x));
 const scale = (x, lo, hi) => clamp01((x - lo) / (hi - lo)); // 0 at lo, 1 at hi
@@ -38,44 +41,78 @@ function isSpinner(p) {
 }
 const bowlTypeOf = p => p.bowlType || (isSpinner(p) ? 'spin' : p.role === 'BOWL' ? 'pace' : null);
 
-// Players without career stats: estimate from base price (₹30 L ≈ 32, ₹2 cr+ ≈ 62).
-const estimate = base => 30 + 32 * scale(base, 20, 200);
+// Player ratings. Each formula has the form 100 / (1 + x), so a rating can never reach 100.
+const batFormula = (avg, sr) => 100 / (1 + 1200 / Math.max(avg * sr, 1));
+const bowlFormula = (econ, sr, wkts) => 100 / (1 + (0.35 * econ * sr) / (100 + wkts));
+const arFormula = (bat, bowl) => 100 / (1 + (4 * bowl.econ * bowl.sr) / Math.max(bat.avg * bat.sr, 1));
 
-// Enough recent games to judge: 30 balls faced / 60 balls bowled across the last five seasons.
-const recentBat = p => p.form && p.form.balls >= 30;
-const recentBowl = p => p.form && p.form.bb >= 60;
+// Players without IPL stats: estimate from base price (₹30 L ≈ 42, ₹2 cr+ ≈ 70).
+const estimate = base => 40 + 30 * scale(base, 20, 200);
 
-function batRating(p) {
+// Enough recent games to judge: 100 balls faced / 120 balls bowled across the last five seasons.
+// Fewer than that and one lucky innings or spell would decide the rating, so career stats are used instead.
+const recentBat = p => p.form && p.form.balls >= 100;
+const recentBowl = p => p.form && p.form.bb >= 120;
+
+// The numbers behind the ratings: last five seasons where there are enough, else IPL career, else null.
+function batNums(p) {
   const f = p.form, s = p.stats;
-  if (recentBat(p)) {
-    const sr = (f.runs / f.balls) * 100, perInns = f.runs / Math.max(f.inns, 1), avg = f.runs / Math.max(f.outs, 1);
-    return 100 * (0.40 * scale(sr, 115, 170) + 0.30 * scale(perInns, 8, 40) + 0.15 * scale(avg, 15, 45) + 0.15 * scale(f.runs, 0, 2500));
-  }
-  if (s && s.runs != null && s.m) {
-    return 100 * (0.40 * scale(s.sr ?? 120, 110, 165) + 0.35 * scale(s.runs / s.m, 8, 36) + 0.25 * scale(s.runs, 0, 5000));
-  }
-  if (p.role === 'BOWL') return 12;
-  return p.role === 'AR' ? estimate(p.base) * 0.85 : estimate(p.base);
+  if (recentBat(p)) return { avg: f.runs / Math.max(f.outs, 1), sr: (f.runs / f.balls) * 100 };
+  // career lists give average and SR; runs per match stands in when the average is missing
+  if (s && s.runs != null && s.m) return { avg: s.avg ?? s.runs / s.m, sr: s.sr ?? 120 };
+  return null;
 }
-function bowlRating(p) {
+function bowlNums(p) {
   const f = p.form, s = p.stats;
-  if (recentBowl(p)) {
-    const econ = (f.rc / f.bb) * 6, perMatch = f.w / Math.max(f.m, 1), strike = f.bb / Math.max(f.w, 1);
-    return 100 * (0.40 * scale(10 - econ, 0, 3) + 0.30 * scale(perMatch, 0.4, 1.6) + 0.15 * scale(30 - strike, 0, 16) + 0.15 * scale(f.w, 0, 80));
-  }
-  if (s && s.wkts != null && s.m) {
-    return 100 * (0.40 * scale(9.6 - (s.econ ?? 8.5), 0, 2.8) + 0.35 * scale(s.wkts / s.m, 0.5, 1.5) + 0.25 * scale(s.wkts, 0, 180));
-  }
+  if (recentBowl(p)) return { econ: (f.rc / f.bb) * 6, sr: f.bb / Math.max(f.w, 1), wkts: f.w };
+  // career lists have no balls bowled, so the strike rate assumes about 3.5 overs (21 balls) a match
+  if (s && s.wkts != null && s.m && s.econ != null) return { econ: s.econ, sr: (21 * s.m) / Math.max(s.wkts, 1), wkts: s.wkts };
+  return null;
+}
+
+// How good a player is with bat / ball, before the minimum IPL record below is applied.
+function batSkill(p) {
+  const n = batNums(p);
+  if (n) return batFormula(n.avg, n.sr);
+  if (p.role === 'BOWL') return 25;
+  return p.role === 'AR' ? estimate(p.base) * 0.9 : estimate(p.base);
+}
+function bowlSkill(p) {
+  const n = bowlNums(p);
+  if (n) return bowlFormula(n.econ, n.sr, n.wkts);
   if (p.role === 'BOWL') return estimate(p.base);
-  if (p.role === 'AR') return estimate(p.base) * 0.8;
+  if (p.role === 'AR') return estimate(p.base) * 0.85;
   return 0;
 }
+
+// Minimum IPL record for a full rating: 1000 runs (batting), 80 wickets (bowling), 500 runs and 40 wickets
+// (all-rounder). Whichever is higher of the last five seasons and the IPL career counts. Below the minimum the
+// rating is scaled down in proportion (500 runs = half the batting rating); a player with no IPL record rates 0.
+const MIN_RUNS = 1000, MIN_WKTS = 80, AR_RUNS = 500, AR_WKTS = 40;
+const iplRuns = p => Math.max(p.form?.runs || 0, p.stats?.runs || 0);
+const iplWkts = p => Math.max(p.form?.w || 0, p.stats?.wkts || 0);
+
+const batRating = p => batSkill(p) * Math.min(1, iplRuns(p) / MIN_RUNS);
+const bowlRating = p => bowlSkill(p) * Math.min(1, iplWkts(p) / MIN_WKTS);
+// All-rounders only (role AR, with 500+ runs and 40+ wickets): batting and bowling together.
+function arRating(p) {
+  if (p.role !== 'AR' || iplRuns(p) < AR_RUNS || iplWkts(p) < AR_WKTS) return 0;
+  const bat = batNums(p), bowl = bowlNums(p);
+  return bat && bowl ? arFormula(bat, bowl) : (batSkill(p) + bowlSkill(p)) / 2;
+}
+
+// Who counts as a recognised batter / bowling option for team balance. This goes by skill, not the minimum
+// record, so a young specialist still fills the role; the minimum only lowers how much they add.
+const BATTER = 60, BOWLER = 45;
 
 // One line per player for the comparison table: what the rating was based on and the headline numbers.
 function playerLine(p, inXI) {
   const f = p.form, s = p.stats;
   const basis = recentBat(p) || recentBowl(p) ? 'form' : s && (s.runs != null || s.wkts != null) ? 'career' : 'estimate';
-  const line = { name: p.name, role: p.role, impact: !inXI, basis, bat: Math.round(batRating(p)), bowl: Math.round(bowlRating(p)) };
+  const line = {
+    name: p.name, role: p.role, impact: !inXI, basis,
+    bat: Math.round(batRating(p)), bowl: Math.round(bowlRating(p)), ar: Math.round(arRating(p))
+  };
   if (basis === 'form') {
     Object.assign(line, {
       span: f.from === f.to ? `${f.to}` : `${f.from}–${String(f.to).slice(2)}`, seasons: f.n, m: f.m, runs: f.runs,
@@ -95,8 +132,9 @@ function cricketTeam(team) {
   const impact = byId.get(team.xi.impact);
   const all = impact ? [...xi, impact] : xi;
   const bat = xi.map(batRating);
-  const bowlers = all.map(p => ({ p, r: bowlRating(p) })).filter(b => b.r >= 20).sort((a, b) => b.r - a.r);
-  const batters = all.filter(p => batRating(p) >= 35);
+  const bowlers = all.filter(p => bowlSkill(p) >= BOWLER).map(p => ({ p, r: bowlRating(p) })).sort((a, b) => b.r - a.r);
+  const batters = all.filter(p => batSkill(p) >= BATTER);
+  const allrounders = all.map(arRating).filter(r => r > 0).sort((a, b) => b - a);
   const types = bowlers.map(b => bowlTypeOf(b.p));
   const pace = types.filter(t => t === 'pace').length, spin = types.filter(t => t === 'spin').length;
   // matches over the last five seasons (career matches when a player has no recent IPL data)
@@ -112,16 +150,19 @@ function cricketTeam(team) {
   if (bowlers.length && !spin) { balance -= 12; issues.push('No spinner'); }
   if (!impact) { balance -= 5; issues.push('No Impact Player'); }
 
+  // hi / lo: the score that marks an aspect a strength / weakness, set to where the player ratings actually fall
   const aspects = [
-    { key: 'top', label: 'Top order (1–3)', score: avgOf(bat.slice(0, 3), 3) },
-    { key: 'middle', label: 'Middle & finishing (4–7)', score: avgOf(bat.slice(3, 7), 4) },
-    { key: 'bowling', label: 'Bowling attack', score: avgOf(bowlers.map(b => b.r), 5) },
-    { key: 'depth', label: 'All-round depth', score: 100 * (0.5 * scale(bowlers.length, 4, 7) + 0.5 * scale(batters.length, 5, 8)) },
+    { key: 'top', label: 'Top order (1–3)', score: avgOf(bat.slice(0, 3), 3), hi: 80, lo: 65 },
+    { key: 'middle', label: 'Middle & finishing (4–7)', score: avgOf(bat.slice(3, 7), 4), hi: 75, lo: 60 },
+    { key: 'bowling', label: 'Bowling attack', score: avgOf(bowlers.map(b => b.r), 5), hi: 72, lo: 58 },
+    // half the best two all-rounders, half the number of batting and bowling options
+    { key: 'depth', label: 'All-round depth', hi: 75, lo: 50,
+      score: 0.5 * avgOf(allrounders, 2) + 50 * (0.5 * scale(bowlers.length, 4, 7) + 0.5 * scale(batters.length, 5, 8)) },
     { key: 'experience', label: 'Recent IPL experience', score: 100 * scale(matches, 150, 600) },
     { key: 'balance', label: 'Team balance', score: Math.max(0, balance) }
   ];
   const weights = { top: 0.20, middle: 0.18, bowling: 0.27, depth: 0.10, experience: 0.08, balance: 0.17 };
-  const key = all.map(p => ({ p, r: Math.max(batRating(p), bowlRating(p)) })).sort((a, b) => b.r - a.r).slice(0, 3).map(x => x.p.name);
+  const key = all.map(p => ({ p, r: Math.max(batRating(p), bowlRating(p), arRating(p)) })).sort((a, b) => b.r - a.r).slice(0, 3).map(x => x.p.name);
   const summary = `${bowlers.length} bowling options (${pace} pace, ${spin} spin) · ${batters.length} batters · ${matches} IPL matches in the last 5 seasons`;
   const result = finish(team, aspects, weights, issues, key, summary);
   result.players = all.map(p => playerLine(p, p !== impact));
@@ -166,11 +207,16 @@ function footballTeam(team) {
 
 function finish(team, aspects, weights, issues, key, summary) {
   const exact = aspects.reduce((s, a) => s + a.score * weights[a.key], 0); // unrounded, to break ties
-  aspects.forEach(a => (a.score = Math.round(a.score)));
+  aspects.forEach(a => {
+    const hi = a.hi ?? 70, lo = a.lo ?? 45;
+    a.score = Math.round(a.score);
+    a.level = a.score >= hi ? 'good' : a.score >= lo ? 'mid' : 'low'; // colour of the bar on the rankings page
+    delete a.hi; delete a.lo;
+  });
   return {
     teamId: team.id, overall: Math.round(exact), exact, aspects, issues, key, summary,
-    strengths: aspects.filter(a => a.key !== 'balance' && a.score >= 70).map(a => a.label),
-    weaknesses: aspects.filter(a => a.key !== 'balance' && a.score < 45).map(a => a.label)
+    strengths: aspects.filter(a => a.key !== 'balance' && a.level === 'good').map(a => a.label),
+    weaknesses: aspects.filter(a => a.key !== 'balance' && a.level === 'low').map(a => a.label)
   };
 }
 
@@ -183,4 +229,4 @@ function rankTeams(sport, teams) {
   return rows;
 }
 
-module.exports = { rankTeams, batRating, bowlRating };
+module.exports = { rankTeams, batRating, bowlRating, arRating };

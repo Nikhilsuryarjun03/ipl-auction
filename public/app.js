@@ -625,7 +625,7 @@ function auctionView() {
               ${lot.position ? `<span class="tag">${esc(lot.position)}</span><span class="tag rating-tag">★ ${lot.rating ?? '–'}</span>` : ''}
               ${lot.country ? `<span class="tag ${lot.overseas ? 'os' : ''}">${esc(lot.country)}${lot.overseas ? ' · Overseas' : ''}</span>` : ''}
               ${lot.capped === false ? '<span class="tag">Uncapped</span>' : ''}
-              ${lot.prevTeam ? `<span class="tag">Last IPL team: ${esc(lot.prevTeam)}</span>` : ''}
+              ${lot.prevTeam ? `<span class="tag">${lot.teamIsMain ? 'IPL team' : 'Last IPL team'}: ${esc(lot.prevTeam)}</span>` : ''}
               ${rtmHolder(lot) ? `<span class="tag rtm-chip" title="${esc(rtmHolder(lot).id)} can use Right to Match on this player">RTM: ${esc(rtmHolder(lot).id)}</span>` : ''}
             </div>
             <dl class="lot-stats">
@@ -788,6 +788,10 @@ function squadGroups(t) {
   }).join('');
 }
 
+// Host only: remove a team during or after the auction (the owner stays in the room).
+const removeTeamBtn = t => (isHost() && state.phase !== 'lobby' && t.owner && !t.removed
+  ? `<button class="btn sm danger remove-team" data-act="remove-team" data-team="${t.id}">Remove ${esc(t.id)}</button>` : '');
+
 function teamsCard() {
   const r = state.rules;
   return `<section class="card">
@@ -807,7 +811,7 @@ function teamsCard() {
             </div>
             <span class="chev" aria-hidden="true">${ICON.back}</span>
           </button>
-          ${open ? `<div class="squad-groups">${squadGroups(t)}</div>` : ''}
+          ${open ? `<div class="squad-groups">${squadGroups(t)}${removeTeamBtn(t)}</div>` : ''}
         </li>`;
       }).join('')}
     </ul>
@@ -825,15 +829,15 @@ function boardBody() {
   if (boardTab === 'upcoming') {
     if (!state.upcoming.length) return '<p class="empty">No players left in the queue.</p>';
     let budget = showAllUpcoming ? Infinity : 30, shown = 0;
-    const html = state.upcoming.map(s => {
+    const html = state.upcoming.map((s, i) => {
       if (budget <= 0) return '';
       const ids = s.ids.slice(0, budget); budget -= ids.length; shown += ids.length;
       return `<div class="set-block">
-        <div class="set-head"><span class="set-name">${esc(s.name)}</span><span class="muted small">${s.ids.length} players</span></div>
+        <div class="set-head"><span class="set-name">${esc(s.name)}</span><span class="muted small">${s.ids.length} players</span>${isHost() && i > 0 && state.phase === 'auction' ? `<button class="link accent" data-act="next-set" data-set="${esc(s.name)}">Bring up next</button>` : ''}</div>
         <ul class="mp-grid">${ids.map(id => { const p = P(id); return p ? miniPlayer(p, `<b class="price">${fmt(p.base)}</b>`) : ''; }).join('')}</ul>
       </div>`;
     }).join('');
-    return `<p class="board-note">Players come up set by set. The order inside each set is random.</p>${html}
+    return `<p class="board-note">Players come up set by set. Marquee sets go first, then the other sets in a random order, with players shuffled inside each set.${isHost() ? ' As host, you can bring any set up next.' : ''}</p>${html}
       ${shown < state.remaining ? `<button class="btn sm block-sm" data-act="upall">Show all ${state.remaining} upcoming players</button>` : ''}`;
   }
   if (boardTab === 'sold') {
@@ -921,7 +925,7 @@ const playerLine = p => `${avatar(p, 'sm')}<span class="r-name">${esc(p.name)}<s
 function teamHead(t, action = '') {
   return `<header class="team-head" style="${teamVars(t)}">
     ${badge(t, 'md')}
-    <div class="th-text"><h3>${esc(t.name)}</h3><span>${esc(t.owner)}</span></div>
+    <div class="th-text"><h3>${esc(t.name)}</h3><span>${esc(t.owner)}${t.removed ? ' <span class="tag out">Removed</span>' : ''}</span></div>
     ${action}
   </header>`;
 }
@@ -937,7 +941,7 @@ function squadsPage(final) {
     ${rankBar()}
     <div class="grid-cards">
       ${teams.map(t => `<section class="card team-card-lg">
-          ${teamHead(t, t.id === mine && t.squad.length ? '<button class="btn sm" data-act="xi-edit">Pick XI</button>' : '')}
+          ${teamHead(t, (t.id === mine && t.squad.length && !t.removed ? '<button class="btn sm" data-act="xi-edit">Pick XI</button>' : '') + removeTeamBtn(t))}
           <dl class="mini-stats">
             <div><dt>Players</dt><dd>${t.squad.length}</dd></div>
             <div><dt>${t.squad.some(p => p.retained) ? 'Spent at auction' : 'Spent'}</dt><dd>${fmt(t.startPurse - t.purse)}</dd></div>
@@ -958,7 +962,7 @@ function rankBar() {
   if (state.phase !== 'finished') return '';
   // removed players' teams don't hold the ranking up
   const removed = id => state.members.find(m => m.teamId === id)?.kicked;
-  const owned = state.teams.filter(t => t.owner);
+  const owned = state.teams.filter(t => t.owner && !t.removed); // teams the host removed sit out the ranking
   const pending = owned.filter(t => t.xi.xi.length < state.rules.xiSize && !removed(t.id));
   const r = state.ranking;
   let text, action = '';
@@ -977,6 +981,8 @@ function rankBar() {
 }
 
 const tone = score => (score >= 70 ? 'good' : score >= 45 ? 'mid' : 'low');
+// Player ratings come from 100 / (1 + x) formulas and mostly fall between 40 and 90.
+const rateTone = score => (score >= 78 ? 'good' : score >= 58 ? 'mid' : 'low');
 
 // Each player's numbers behind the ranking: last five IPL seasons where available.
 const BASIS = { form: 'Last 5 seasons', career: 'IPL career', estimate: 'Estimated (no IPL data)' };
@@ -985,12 +991,12 @@ function formTable(players) {
   return `<details class="form-details">
     <summary>Player-by-player numbers</summary>
     <div class="compare-scroll"><table class="lb form-table">
-      <thead><tr><th>Player</th><th>Seasons</th><th>M</th><th>Runs</th><th>SR</th><th>Wkts</th><th>Econ</th><th>Bat</th><th>Bowl</th></tr></thead>
+      <thead><tr><th>Player</th><th>Seasons</th><th>M</th><th>Runs</th><th>SR</th><th>Wkts</th><th>Econ</th><th>Bat</th><th>Bowl</th><th>AR</th></tr></thead>
       <tbody>${players.map(p => `<tr class="${p.basis}">
         <td class="fp-name">${esc(p.name)}${p.impact ? ' <span class="tag rt">Impact</span>' : ''}<span class="r-sub">${ROLE[p.role]} · ${BASIS[p.basis]}</span></td>
         <td>${p.span ? esc(p.span) : '–'}</td><td>${num(p.m)}</td><td>${num(p.runs)}</td><td>${num(p.sr)}</td>
         <td>${num(p.w)}</td><td>${num(p.econ)}</td>
-        <td><b class="${tone(p.bat)}-text">${p.bat || '–'}</b></td><td><b class="${tone(p.bowl)}-text">${p.bowl || '–'}</b></td>
+        ${['bat', 'bowl', 'ar'].map(k => `<td><b class="${rateTone(p[k])}-text">${p[k] || '–'}</b></td>`).join('')}
       </tr>`).join('')}</tbody>
     </table></div>
   </details>`;
@@ -1006,9 +1012,10 @@ function bestPerformers(results) {
     }).join('')}</ol></div>`;
   const batStat = p => (p.basis === 'estimate' ? 'estimated' : `${num(p.runs)} runs · SR ${num(p.sr)} · ${p.span}`);
   const bowlStat = p => (p.basis === 'estimate' ? 'estimated' : `${num(p.w)} wkts · econ ${num(p.econ)} · ${p.span}`);
+  const arStat = p => (p.basis === 'estimate' ? 'estimated' : `${num(p.runs)} runs · ${num(p.w)} wkts · ${p.span}`);
   return `<section class="card best-perf">
     <div class="card-head"><h2>Best performers</h2><span class="muted small">Rated on their last 5 IPL seasons</span></div>
-    <div class="bp-grid">${list('bat', 'Batters', batStat)}${list('bowl', 'Bowlers', bowlStat)}</div>
+    <div class="bp-grid">${list('bat', 'Batters', batStat)}${list('bowl', 'Bowlers', bowlStat)}${list('ar', 'All-rounders', arStat)}</div>
   </section>`;
 }
 
@@ -1022,7 +1029,7 @@ function rankingPage() {
     <div class="page-head"><div><h1>Team rankings</h1>
       <p class="muted">Every ${XI()} scored 0–100 on each aspect, then combined. ${isFootball()
         ? 'Based on player ratings, positions and formation.'
-        : 'Each player is rated on their last five IPL seasons (runs, strike rate, average, wickets, economy) from Cricsheet ball-by-ball data. Players without recent IPL games use their career stats, or an estimate from their base price.'}</p></div></div>
+        : 'Each player is rated out of 100 on their last five IPL seasons from Cricsheet ball-by-ball data: batting from average × strike rate, bowling from economy, strike rate and wickets, and all-rounders from both. A full rating needs 1000 IPL runs (batting), 80 wickets (bowling), or 500 runs and 40 wickets (all-rounder); below that it is scaled down. Players without enough recent IPL games use their career stats, or an estimate from their base price.'}</p></div></div>
     ${stale ? `<div class="banner paused">Some ${XI()}s changed after this ranking. ${isHost() ? '<button class="link accent" data-act="rank">Rank again</button>' : 'The host can rank again.'}</div>` : ''}
     ${subNav()}
     <section class="card compare">
@@ -1054,7 +1061,7 @@ function rankingPage() {
           <p class="rank-summary">${esc(r.summary)}</p>
           <div class="aspects">${r.aspects.map(a => `<div class="aspect">
             <span class="a-label">${esc(a.label)}</span>
-            <span class="abar"><span class="${tone(a.score)}" style="width:${a.score}%"></span></span>
+            <span class="abar"><span class="${a.level || tone(a.score)}" style="width:${a.score}%"></span></span>
             <b>${a.score}</b>
           </div>`).join('')}</div>
           <div class="rank-notes">
@@ -1098,7 +1105,7 @@ function tradeSummary() {
 }
 
 function tradeBuilder(mine) {
-  const others = state.teams.filter(t => t.owner && t.id !== mine.id && !state.members.find(m => m.teamId === t.id)?.kicked);
+  const others = state.teams.filter(t => t.owner && !t.removed && t.id !== mine.id && !state.members.find(m => m.teamId === t.id)?.kicked);
   if (!others.length) return '<p class="empty">No other teams to trade with.</p>';
   if (!tradeDraft || !others.some(t => t.id === tradeDraft.to)) {
     return `<div class="pad"><p class="muted small">Pick a team to trade with:</p>
@@ -1145,7 +1152,7 @@ function tradesPage() {
       <div class="rank-bar-actions">${isHost() ? `<button class="btn ${state.tradeOpen ? '' : 'primary'}" data-act="trade-window">${state.tradeOpen ? 'Close trade window' : 'Open trade window'}</button>` : ''}</div>
     </div>
     <div class="trades">
-      ${mine && state.tradeOpen ? `<section class="card"><div class="card-head"><h2>Make an offer</h2>${tradeDraft ? '<button class="link" data-act="trade-clear">Change team</button>' : ''}</div>${tradeBuilder(mine)}</section>` : ''}
+      ${mine && !mine.removed && state.tradeOpen ? `<section class="card"><div class="card-head"><h2>Make an offer</h2>${tradeDraft ? '<button class="link" data-act="trade-clear">Change team</button>' : ''}</div>${tradeBuilder(mine)}</section>` : ''}
       <section class="card"><div class="card-head"><h2>Open offers</h2><span class="muted small">${open.length}</span></div>
         <ul class="trade-list">${open.map(tradeRow).join('') || '<li class="empty">No open offers.</li>'}</ul></section>
       <section class="card"><div class="card-head"><h2>Trade history</h2></div>
@@ -1180,7 +1187,7 @@ function xiPage() {
         const byId = new Map(t.squad.map(p => [p.id, p]));
         const xi = t.xi.xi.map(id => byId.get(id)).filter(Boolean);
         return `<section class="card team-card-lg">
-          ${teamHead(t, t.id === mine && t.squad.length ? `<button class="btn sm" data-act="xi-edit">${xi.length ? 'Edit XI' : 'Pick XI'}</button>` : '')}
+          ${teamHead(t, t.id === mine && t.squad.length && !t.removed ? `<button class="btn sm" data-act="xi-edit">${xi.length ? 'Edit XI' : 'Pick XI'}</button>` : '')}
           ${xi.length
             ? `<ol class="roster numbered">${xi.map((p, i) => `<li><span class="no">${i + 1}</span>${playerLine(p)}</li>`).join('')}</ol>
                ${xi.length < state.rules.xiSize ? `<p class="hint warn pad">${xi.length}/${state.rules.xiSize} picked so far</p>` : ''}`
@@ -1373,7 +1380,21 @@ app.addEventListener('click', e => {
       toast(`${XI()} announced.`); view = 'xi'; draft = null; render(true);
     });
   }
-  else socket.emit(act); // start, bid, pause, skip, end
+  else if (act === 'remove-team') {
+    const t = team(el.dataset.team);
+    const note = state.phase === 'auction'
+      ? ' Their bought players go back into the auction and the purse is refunded. The owner stays in the room and can pick a free team.'
+      : ' The squad stays, but the team is left out of the rankings and trades.';
+    if (confirm(`Remove ${t.name} (${t.owner})?${note}`)) {
+      socket.emit('removeTeam', { teamId: t.id }, res => res?.ok ? toast(`${t.id} was removed.`) : toast(res?.error || 'Could not remove that team.'));
+    }
+  }
+  else if (act === 'next-set') socket.emit('nextSet', { name: el.dataset.set }, res => res?.ok ? toast(`${el.dataset.set} is up next.`) : toast(res?.error || 'Could not change the order.'));
+  else if (act === 'end') {
+    const left = state.remaining + (state.status === 'live' ? 1 : 0);
+    if (confirm(`End the auction now?${left ? ` The ${left} player${left === 1 ? '' : 's'} not yet sold will be marked unsold.` : ''} This can't be undone.`)) socket.emit('end');
+  }
+  else socket.emit(act); // start, bid, pause, skip
 });
 
 // Trade cash boxes keep their value in the draft across re-renders.

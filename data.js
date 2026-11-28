@@ -115,6 +115,12 @@ function recentForm(name) {
   };
 }
 
+// The legends lists have no previous team, so Right to Match uses the franchise each player played most IPL
+// matches for (built by tools/build_form.py into data/ipl_teams.json).
+let IPL_TEAMS = {};
+try { IPL_TEAMS = require('./data/ipl_teams.json'); } catch {}
+for (const p of [...LEGENDS, ...UPGRADED]) if (!p.prevTeam && IPL_TEAMS[p.name]) { p.prevTeam = IPL_TEAMS[p.name]; p.teamIsMain = true; }
+
 const PLAYERS = [
   ...[...MEGA, ...EXTRA, ...LEGENDS, ...UPGRADED].map(p => withPhoto({ ...p, sport: 'cricket', stats: careerStats(p), bowlType: bowlTypeFor(p), form: recentForm(p.name) }, true)),
   ...FOOTBALL.map(p => withPhoto({ ...p, sport: 'football' }, false))
@@ -149,6 +155,7 @@ const MODES = {
   legendsUpgraded: {
     sport: 'cricket',
     name: 'Legends Upgraded',
+    rtm: 6, // the previous team is the franchise the player played most matches for
     desc: 'IPL greats from 2008 to today alongside current stars, with career stats.',
     purse: 12000, maxSquad: 25, maxOverseas: 8,
     pool: () => fromCatalog(UPGRADED)
@@ -156,6 +163,7 @@ const MODES = {
   legends: {
     sport: 'cricket',
     name: 'IPL Legends Auction',
+    rtm: 6, // the previous team is the franchise the player played most matches for
     desc: 'Top batters and bowlers from IPL history, 2008–2025, with career stats.',
     purse: 12000, maxSquad: 25, maxOverseas: 8,
     pool: () => fromCatalog(LEGENDS)

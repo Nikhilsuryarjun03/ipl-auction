@@ -35,9 +35,12 @@ The host picks Cricket or Football when creating a room, then an auction mode in
 | Football Auction | 361 European players with position and rating (`playauction_football_auction.csv`); 50 clubs | €1000M | up to 25 |
 
 Features: cricket and football, room codes and invite links, five auction modes, Right to Match (RTM) using each
-player's previous team from the latest season data (on by default in the Mega Auction, 6 cards per team; the host can change
-it for the Mega and Mock auctions), players returning to the auction when someone leaves mid-auction, IPL-style sets (Marquee first), team claiming,
-host controls (pause, close lot, end, bid timer), an unsold-players second round, an auction board
+player's previous team from the latest season data, or in the two legends auctions the franchise they played most IPL
+matches for (`data/ipl_teams.json`). RTM is on by default in the Mega and legends auctions (6 cards per team) and off in the
+Mock auction; the host can change the cards for every team or edit each team's cards. Also: players returning to the
+auction when someone leaves mid-auction, IPL-style sets (Marquee first, the other sets in a random order the whole room
+shares, and the host can bring any set up next), team claiming, host controls (pause, close lot, end with a confirmation,
+bid timer, remove a team), an unsold-players second round, an auction board
 (upcoming, sold, unsold, leaderboard), team squads by role, an activity feed with chat, Playing XI with
 Impact Player, countdown sounds, reconnect after a refresh and spacebar to bid.
 
@@ -51,10 +54,19 @@ After the auction, once every team has announced a full XI, the host clicks **Ra
 
 - **Cricket:** top order (1–3), middle and finishing (4–7), bowling attack (best 5 bowling options), all-round depth,
   IPL experience (matches) and team balance (wicket-keeper, 5+ bowling options, 6+ batters, pace and spin, Impact Player).
-  Each player is rated on their **last five IPL seasons** (runs, strike rate, average, wickets, economy, matches), built
-  from Cricsheet's free ball-by-ball data (cricsheet.org) into `data/ipl_form.json`. Players without recent IPL games use
-  their career stats from the player lists, or an estimate from their base price. The rankings page compares every
-  aspect side by side, lists the best batters and bowlers across all XIs, and shows each player's numbers.
+  Each player is rated out of 100 (no one can reach 100) on their **last five IPL seasons**, built from Cricsheet's free
+  ball-by-ball data (cricsheet.org) into `data/ipl_form.json`:
+  - batting = 100 / (1 + 1200 / (average × strike rate))
+  - bowling = 100 / (1 + 0.35 × economy × bowling strike rate / (100 + wickets))
+  - all-rounder = 100 / (1 + 4 × economy × bowling strike rate / (batting average × batting strike rate))
+
+  A full rating needs a minimum IPL record (last five seasons or whole career, whichever is higher): 1000 runs for
+  batting, 80 wickets for bowling, and 500 runs plus 40 wickets for an all-rounder rating. Below that, batting and
+  bowling ratings are scaled down in proportion (500 runs = half the batting rating), and there is no all-rounder rating.
+
+  Players with fewer than 100 balls faced / 120 balls bowled in those seasons use their career stats from the player
+  lists, or an estimate from their base price. The rankings page compares every aspect side by side, lists the best
+  batters, bowlers and all-rounders across all XIs, and shows each player's numbers.
 - **Football:** goalkeeper, defence, midfield, attack, overall quality (ratings) and balance (one keeper, a sensible formation,
   centre-backs and full-backs).
 
@@ -63,11 +75,15 @@ and balance issues. If an XI changes afterwards, the host can rank again.
 
 To refresh the season data after a new IPL season: download `ipl_json.zip`, `people.csv` and `names.csv` from
 cricsheet.org, unzip the matches into a folder, list the game's cricketers as `Name|ROLE|current` lines in a text file,
-and run `python tools/build_form.py <matches folder> people.csv names.csv <players.txt> data/ipl_form.json`.
+and run `python tools/build_form.py <matches folder> people.csv names.csv <players.txt> data/ipl_form.json data/ipl_teams.json`.
 
 ## Host controls
 The host can remove a player from the room (Remove, next to their name). During the auction their team is freed and
 the players they bought go back into the auction; after the auction their results stay but they can't rejoin.
+
+The host can also remove a team and keep its owner in the room (open the team in the Teams panel, or use the button on the
+Squads page). During the auction the team's bought players go back into the auction, its purse is refunded and the owner
+can pick a free team. After the auction the team keeps its squad but is left out of the rankings and trades.
 
 ## Trades
 After the auction, owners can trade on the **Trades** tab: pick a team, choose players to give and get, and add cash

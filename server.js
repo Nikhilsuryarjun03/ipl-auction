@@ -55,6 +55,7 @@ function createRoom(sport) {
     queue: [], unsold: [], unsoldFinal: [], unsoldRound: false, soldLog: [],
     ranking: null, // team rankings from the XIs, once the host reveals them
     trades: [], tradeOpen: true, nextTradeId: 1, // player trades after the auction
+    removedTeams: [], // teams the host removed after the auction: they keep their squads but sit out rankings and trades
     rtmCards: 0, rtmLeft: {}, rtm: null, // Right to Match: cards per team, cards left, decision in progress
     lot: null, bid: null, leader: null, timeLeft: 0, status: 'idle', // live | rtm | closed
     result: null, paused: false, log: [], interval: null, nextTimer: null, cleanupTimer: null
@@ -101,7 +102,10 @@ function publicState(room) {
   return {
     code: room.code, hostId: room.hostId, phase: room.phase, sport: room.sport, mode: room.mode, rules: rulesFor(room),
     members: [...room.members.values()].map(({ id, name, teamId, online, kicked }) => ({ id, name, teamId, online, ...(kicked ? { kicked } : {}) })),
-    teams: teamsOf(room).map(t => ({ ...t, owner: owners[t.id] || null, purse: room.purse[t.id], startPurse: room.startPurse[t.id], squad: room.squads[t.id], xi: room.xi[t.id], rtmLeft: room.rtmLeft[t.id] })),
+    teams: teamsOf(room).map(t => ({
+      ...t, owner: owners[t.id] || null, purse: room.purse[t.id], startPurse: room.startPurse[t.id], squad: room.squads[t.id],
+      xi: room.xi[t.id], rtmLeft: room.rtmLeft[t.id], ...(room.removedTeams.includes(t.id) ? { removed: true } : {})
+    })),
     lot: room.lot, bid: room.bid, leader: room.leader, timeLeft: room.timeLeft,
     status: room.status, result: room.result, paused: room.paused, rtm: room.rtm, ranking: room.ranking,
     trades: room.trades.slice(-40), tradeOpen: room.tradeOpen,
@@ -117,11 +121,16 @@ function publicState(room) {
 const broadcast = room => io.to(room.code).emit('state', publicState(room));
 
 // ---------- auction flow ----------
-// Sets come from the player lists and run in list order; the order inside each set is random.
+// Sets come from the player lists. Marquee sets go first in list order; every other set comes up in a random
+// order, and the order inside each set is random too. The server builds the queue once, so everyone sees the same
+// order, and the host can bring any set forward (see 'nextSet').
+const isMarquee = name => /^(marquee|mega stars)/i.test(name);
 function buildQueue(pool) {
   const sets = new Map();
   pool.forEach(p => { if (!sets.has(p.set)) sets.set(p.set, []); sets.get(p.set).push({ ...p }); });
-  return [...sets.values()].flatMap(shuffle);
+  const names = [...sets.keys()];
+  const order = [...names.filter(isMarquee), ...shuffle(names.filter(n => !isMarquee(n)))];
+  return order.flatMap(n => shuffle(sets.get(n)));
 }
 
 function startAuction(room) {
@@ -282,7 +291,8 @@ function rtmAction(room, member, action, amount) {
 
 // ---------- players leaving mid-auction ----------
 // Everything the team bought goes back into the auction (retained players stay) and the money is refunded.
-function releaseTeam(room, teamId, who) {
+// `why` starts the log line "<why>, so ...", e.g. "Asha left".
+function releaseTeam(room, teamId, why) {
   const bought = room.squads[teamId].filter(p => !p.retained);
   if (bought.length) {
     room.squads[teamId] = room.squads[teamId].filter(p => p.retained);
@@ -290,19 +300,19 @@ function releaseTeam(room, teamId, who) {
     const ids = new Set(bought.map(p => p.id));
     room.soldLog = room.soldLog.filter(s => !ids.has(s.id));
     room.queue.push(...bought.map(({ price, rtm, ...p }) => ({ ...p, set: 'Returned players' })));
-    addLog(room, `${who} left, so ${bought.length} player${bought.length === 1 ? '' : 's'} from ${teamName(room, teamId)} ${bought.length === 1 ? 'is' : 'are'} back in the auction`, 'host');
+    addLog(room, `${why}, so ${bought.length} player${bought.length === 1 ? '' : 's'} from ${teamName(room, teamId)} ${bought.length === 1 ? 'is' : 'are'} back in the auction`, 'host');
   }
   room.xi[teamId] = { xi: [], impact: null };
   room.rtmLeft[teamId] = room.rtmCards;
   if (room.status === 'live' && room.leader === teamId) {
     room.bid = null; room.leader = null; room.timeLeft = room.bidSeconds;
-    addLog(room, `Bidding on ${room.lot.name} restarts because ${teamId} left`, 'host');
+    addLog(room, `Bidding on ${room.lot.name} restarts because ${teamId} is out`, 'host');
   } else if (room.status === 'rtm' && room.rtm.team === teamId) {
-    addLog(room, `${teamId} left, so RTM is off`, 'rtm');
+    addLog(room, `${teamId} is out, so RTM is off`, 'rtm');
     sell(room, room.rtm.winner, room.rtm.price);
   } else if (room.status === 'rtm' && room.rtm.winner === teamId) {
     room.rtm = null; room.status = 'live'; room.bid = null; room.leader = null; room.timeLeft = room.bidSeconds;
-    addLog(room, `Bidding on ${room.lot.name} restarts because ${teamId} left`, 'host');
+    addLog(room, `Bidding on ${room.lot.name} restarts because ${teamId} is out`, 'host');
   }
 }
 
@@ -344,6 +354,8 @@ function tradeProblem(room, t) {
   if (room.phase !== 'finished') return 'Trades open after the auction ends.';
   if (!room.tradeOpen) return 'The host has closed the trade window.';
   if (t.from === t.to) return 'Pick another team to trade with.';
+  const out = [t.from, t.to].find(id => room.removedTeams.includes(id));
+  if (out) return `${out} has been removed from the auction.`;
   if (!activeOwner(room, t.from) || !activeOwner(room, t.to)) return 'Both teams need an owner in the room.';
   if (!t.give.length && !t.get.length) return 'Add at least one player to the trade.';
   const own = (team, ids) => ids.every(id => room.squads[team].some(p => p.id === id));
@@ -504,6 +516,7 @@ io.on('connection', socket => {
     if (!r || !m?.teamId || r.phase === 'lobby') return cb?.({ ok: false, error: 'You need a team to pick a Playing XI.' });
     xi = Array.isArray(xi) ? [...new Set(xi.map(Number))] : [];
     impact = impact == null ? null : Number(impact);
+    if (r.removedTeams.includes(m.teamId)) return cb?.({ ok: false, error: 'The host removed your team.' });
     if (r.sport === 'football') impact = null; // football has no Impact Player or overseas limit
     const err = checkXI(r.squads[m.teamId], xi, impact, r.sport === 'football' ? null : RULES.xiMaxOverseas);
     if (err) return cb?.({ ok: false, error: err });
@@ -565,7 +578,8 @@ io.on('connection', socket => {
     if (r.phase !== 'finished') return cb?.({ ok: false, error: 'Rank the teams after the auction ends.' });
     // Teams of players the host removed after the auction only count if they had already announced a full XI.
     const full = id => r.xi[id].xi.length >= RULES.xiSize;
-    const owned = new Set([...r.members.values()].filter(m => m.teamId && (!m.kicked || full(m.teamId))).map(m => m.teamId));
+    // Teams the host removed never count.
+    const owned = new Set([...r.members.values()].filter(m => m.teamId && !r.removedTeams.includes(m.teamId) && (!m.kicked || full(m.teamId))).map(m => m.teamId));
     const teams = teamsOf(r).filter(t => owned.has(t.id));
     const pending = teams.filter(t => r.xi[t.id].xi.length < RULES.xiSize).map(t => t.id);
     if (!teams.length) return cb?.({ ok: false, error: 'No teams to rank.' });
@@ -645,6 +659,38 @@ io.on('connection', socket => {
     clearTimeout(r.nextTimer); finish(r);
   });
 
+  // The host brings a set forward: it comes up right after the current player.
+  socket.on('nextSet', ({ name } = {}, cb) => {
+    const r = room(); if (!r || !isHost() || r.phase !== 'auction') return cb?.({ ok: false, error: 'Only the host can choose the next set.' });
+    const moving = r.queue.filter(p => p.set === name);
+    if (!moving.length) return cb?.({ ok: false, error: 'That set has no players left.' });
+    r.queue = [...moving, ...r.queue.filter(p => p.set !== name)];
+    addLog(r, `Host chose ${name} as the next set`, 'host');
+    broadcast(r);
+    cb?.({ ok: true });
+  });
+
+  // The host removes a team; its owner stays in the room. Mid-auction the team's bought players go back into the
+  // auction, its purse is refunded and the owner can pick a free team. After the auction the team keeps its squad
+  // but is left out of rankings and trades.
+  socket.on('removeTeam', ({ teamId } = {}, cb) => {
+    const r = room(); if (!r || !isHost()) return cb?.({ ok: false, error: 'Only the host can remove teams.' });
+    const owner = [...r.members.values()].find(m => m.teamId === teamId);
+    if (!owner || r.removedTeams.includes(teamId)) return cb?.({ ok: false, error: 'That team is not in the auction.' });
+    if (r.phase === 'auction') {
+      addLog(r, `Host removed ${teamName(r, teamId)} (${owner.name})`, 'host', { teamId });
+      releaseTeam(r, teamId, `${teamId} was removed`);
+      owner.teamId = null;
+    } else if (r.phase === 'finished') {
+      r.removedTeams.push(teamId);
+      r.trades.filter(t => t.status === 'pending' && (t.from === teamId || t.to === teamId)).forEach(t => { t.status = 'expired'; t.done = Date.now(); });
+      if (r.ranking?.results.some(x => x.teamId === teamId)) r.ranking.stale = true;
+      addLog(r, `Host removed ${teamName(r, teamId)} (${owner.name}). The squad stays but sits out rankings and trades.`, 'host', { teamId });
+    } else return cb?.({ ok: false, error: 'Teams can be removed once the auction starts.' });
+    broadcast(r);
+    cb?.({ ok: true });
+  });
+
   // The host removes someone from the room. Mid-auction their team is freed and its players return to the auction.
   socket.on('kick', ({ memberId } = {}, cb) => {
     const r = room(); if (!r || !isHost()) return cb?.({ ok: false, error: 'Only the host can remove players.' });
@@ -652,7 +698,7 @@ io.on('connection', socket => {
     if (!target) return cb?.({ ok: false, error: 'That player has already left.' });
     if (target.id === r.hostId) return cb?.({ ok: false, error: 'You can’t remove yourself. Use Leave instead.' });
     addLog(r, `Host removed ${target.name} from the room`, 'host');
-    if (r.phase === 'auction' && target.teamId) releaseTeam(r, target.teamId, target.name);
+    if (r.phase === 'auction' && target.teamId) releaseTeam(r, target.teamId, `${target.name} left`);
     // After the auction the record stays so results keep the owner's name; they just can't rejoin.
     if (r.phase === 'finished') { target.online = false; target.kicked = true; } else r.members.delete(target.id);
     const s = target.socketId && io.sockets.sockets.get(target.socketId);
@@ -666,7 +712,7 @@ io.on('connection', socket => {
     socket.leave(r.code);
     addLog(r, `${m.name} left the room`, 'join', { name: m.name });
     // Mid-auction, a leaving player's team is freed and its players go back into the auction.
-    if (r.phase === 'auction' && m.teamId) releaseTeam(r, m.teamId, m.name);
+    if (r.phase === 'auction' && m.teamId) releaseTeam(r, m.teamId, `${m.name} left`);
     if (r.phase === 'finished') m.online = false; else r.members.delete(m.id);
     if (!r.members.size) { clearInterval(r.interval); clearTimeout(r.nextTimer); rooms.delete(r.code); socket.data = {}; return; }
     if (r.hostId === m.id) {
