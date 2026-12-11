@@ -88,13 +88,16 @@ const withPhoto = (p, fuzzy) => {
 const hasCareer = s => s && (s.runs != null || s.wkts != null);
 const statsByName = new Map(UPGRADED.filter(p => hasCareer(p.stats)).map(p => [norm(p.name), p.stats]));
 const legendStats = LEGENDS.filter(p => hasCareer(p.stats)).map(p => [norm(p.name).split(' '), p]);
-function careerStats(p) {
+// A surname + initial match is only trusted when the player's own IPL career (ball-by-ball data) has at least
+// most of that many matches, so "Aman Khan" never gets Avesh Khan's record or "Mujeeb Rahman" Mustafizur's.
+function careerStats(p, form) {
   if (hasCareer(p.stats)) return p.stats;
   const s = statsByName.get(norm(p.name));
   if (s) return s;
   const w = norm(p.name).split(' ');
   const hits = legendStats.filter(([lw, l]) => lw[lw.length - 1] === w[w.length - 1] && lw[0][0] === w[0][0] && compatible(l.role, p.role));
-  return hits.length === 1 ? hits[0][1].stats : p.stats;
+  const found = hits.length === 1 ? hits[0][1].stats : null;
+  return found && form && form.m >= 0.8 * (found.m || 0) ? found : p.stats;
 }
 // Pace or spin, shared by name across lists the same way.
 const typeByName = new Map();
@@ -124,7 +127,7 @@ try { IPL_TEAMS = require('./data/ipl_teams.json'); } catch {}
 for (const p of [...LEGENDS, ...UPGRADED]) if (!p.prevTeam && IPL_TEAMS[p.name]) { p.prevTeam = IPL_TEAMS[p.name]; p.teamIsMain = true; }
 
 const PLAYERS = [
-  ...[...MEGA, ...EXTRA, ...LEGENDS, ...UPGRADED].map(p => withPhoto({ ...p, sport: 'cricket', stats: careerStats(p), bowlType: bowlTypeFor(p), form: iplCareer(p.name) }, true)),
+  ...[...MEGA, ...EXTRA, ...LEGENDS, ...UPGRADED].map(p => withPhoto({ ...p, sport: 'cricket', stats: careerStats(p, iplCareer(p.name)), bowlType: bowlTypeFor(p), form: iplCareer(p.name) }, true)),
   ...FOOTBALL.map(p => withPhoto({ ...p, sport: 'football' }, false))
 ];
 const byId = new Map(PLAYERS.map(p => [p.id, p]));
