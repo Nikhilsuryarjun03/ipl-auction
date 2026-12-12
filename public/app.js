@@ -20,7 +20,19 @@ let lastSold = '';
 let lastBid = null;
 let lastLotId = null;   // a new player on the block plays the entrance animation once
 let lastRtmStep = '';   // a new Right to Match step flips the RTM card in once
+let lastHallResult = ''; // the hall plays its SOLD / UNSOLD sequence once per lot
+let lastLedRtm = '';     // and its Right to Match graphic once per decision
 let shownRanking = 0;   // the rankings page animates in once per ranking
+// How the auction is shown: the 3D arena, the 2D auction hall, or the classic two-card layout. Each browser remembers
+// its choice; the 3D arena is the default wherever WebGL works.
+const store = {
+  get(k, d) { try { return localStorage.getItem(k) ?? d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch {} }
+};
+const canWebGL = (() => { try { const c = document.createElement('canvas'); return !!(c.getContext('webgl2') || c.getContext('webgl')); } catch { return false; } })();
+let stageMode = store.get('auction-stage', null) || (store.get('auction-hall', 'on') === 'off' ? 'classic' : canWebGL ? '3d' : 'hall');
+if (stageMode === '3d' && !canWebGL) stageMode = 'hall';
+const hallMode = () => stageMode !== 'classic';
 
 function load() { try { return JSON.parse(localStorage.getItem(KEY)); } catch { return null; } }
 function save(s) { session = s; try { s ? localStorage.setItem(KEY, JSON.stringify(s)) : localStorage.removeItem(KEY); } catch {} }
@@ -61,7 +73,9 @@ const ICON = {
   soundOff: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M17 9l5 6M22 9l-5 6"/></svg>',
   exit: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l-5-5 5-5M5 12h11"/></svg>',
   back: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>',
-  share: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 8l5-5 5 5"/><path d="M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg>'
+  share: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 8l5-5 5 5"/><path d="M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg>',
+  voiceOn: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>',
+  voiceOff: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M4 4l16 16"/></svg>'
 };
 const inviteUrl = () => `${location.origin}/?room=${state.code}`;
 const inviteText = () => `Join my IPL auction! Tap the link and enter your name: ${inviteUrl()}`;
@@ -95,13 +109,37 @@ document.addEventListener('error', e => {
 const sfx = {
   on: (() => { try { return localStorage.getItem('auction-sound') !== 'off'; } catch { return true; } })(),
   ctx: null,
+  // Mixer levels (0–1): master, the auctioneer's voice, hall ambience, and effects. Saved per browser.
+  mix: (() => { try { return { master: 1, voice: 1, ambient: 0.6, sfx: 1, ...JSON.parse(localStorage.getItem('auction-mix') || '{}') }; } catch { return { master: 1, voice: 1, ambient: 0.6, sfx: 1 }; } })(),
+  buses: null,
   unlock() { // browsers only allow audio after the first tap or key press
     if (!this.ctx) { const AC = window.AudioContext || window.webkitAudioContext; if (AC) this.ctx = new AC(); }
     if (this.ctx?.state === 'suspended') this.ctx.resume();
+    if (this.ctx) arena.api?.unlockAudio?.();
   },
+  // Gain stages: every effect goes through 'sfx' (or 'ambient') and then 'master'.
+  bus(name) {
+    const ctx = this.ctx;
+    if (!this.buses) {
+      const master = ctx.createGain(); master.connect(ctx.destination);
+      this.buses = { master, sfx: ctx.createGain(), ambient: ctx.createGain() };
+      this.buses.sfx.connect(master); this.buses.ambient.connect(master);
+      this.applyMix();
+    }
+    return this.buses[name] || this.buses.sfx;
+  },
+  applyMix() {
+    if (!this.buses) return;
+    const t = this.ctx.currentTime;
+    this.buses.master.gain.setTargetAtTime(this.on ? this.mix.master : 0, t, 0.05);
+    this.buses.sfx.gain.setTargetAtTime(this.mix.sfx, t, 0.05);
+    this.buses.ambient.gain.setTargetAtTime(this.mix.ambient, t, 0.05);
+  },
+  setMix(k, v) { this.mix[k] = v; try { localStorage.setItem('auction-mix', JSON.stringify(this.mix)); } catch {} this.applyMix(); },
   toggle() {
     this.on = !this.on;
     try { localStorage.setItem('auction-sound', this.on ? 'on' : 'off'); } catch {}
+    this.applyMix();
     if (this.on) { this.unlock(); this.bid(); }
   },
   tone(freq, start = 0, dur = 0.12, type = 'sine', vol = 0.15) {
@@ -111,22 +149,68 @@ const sfx = {
     g.gain.setValueAtTime(0.0001, t);
     g.gain.exponentialRampToValueAtTime(vol, t + 0.01);
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    o.connect(g).connect(this.ctx.destination);
+    o.connect(g).connect(this.bus('sfx'));
     o.start(t); o.stop(t + dur + 0.02);
   },
   tick() { this.tone(740, 0, 0.06, 'square', 0.04); },
   beep() { this.tone(1175, 0, 0.14, 'square', 0.07); },
   bid() { this.tone(587, 0, 0.07, 'triangle', 0.14); this.tone(880, 0.06, 0.1, 'triangle', 0.14); },
-  sold() { [523, 659, 784, 1047].forEach((f, i) => this.tone(f, i * 0.08, 0.28, 'triangle', 0.13)); },
-  unsold() { this.tone(330, 0, 0.16, 'sine', 0.12); this.tone(247, 0.14, 0.3, 'sine', 0.12); }
+  sold(at = 0) { [523, 659, 784, 1047].forEach((f, i) => this.tone(f, at + i * 0.08, 0.28, 'triangle', 0.13)); },
+  unsold() { this.tone(330, 0, 0.16, 'sine', 0.12); this.tone(247, 0.14, 0.3, 'sine', 0.12); },
+  // The auctioneer's hammer: a low wooden thud plus a short click of filtered noise.
+  gavel() {
+    if (!this.on || !this.ctx || this.ctx.state !== 'running') return;
+    this.tone(140, 0, 0.2, 'sine', 0.4); this.tone(85, 0, 0.28, 'sine', 0.3);
+    const ctx = this.ctx, len = Math.floor(0.05 * ctx.sampleRate), buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len) ** 3;
+    const src = ctx.createBufferSource(), bp = ctx.createBiquadFilter(), g = ctx.createGain();
+    src.buffer = buf; bp.type = 'bandpass'; bp.frequency.value = 1700; bp.Q.value = 1.1; g.gain.value = 0.7;
+    src.connect(bp).connect(g).connect(this.bus('sfx')); src.start();
+  }
 };
 ['pointerdown', 'keydown'].forEach(ev => document.addEventListener(ev, () => sfx.unlock(), { capture: true }));
+
+// ---------- the auctioneer's voice (the browser's own speech, no files needed) ----------
+// Muting sounds mutes the voice too. Each new line cuts off the one before, like a real auctioneer in a fast bidding war.
+const voice = {
+  on: (() => { try { return localStorage.getItem('auction-voice') !== 'off'; } catch { return true; } })(),
+  ok: 'speechSynthesis' in window,
+  pick() {
+    const vs = speechSynthesis.getVoices(), want = isFootball() ? ['en-GB', 'en-IN'] : ['en-IN', 'en-GB'];
+    for (const lang of [...want, 'en-US', 'en']) {
+      const v = vs.find(x => x.lang.replace('_', '-').startsWith(lang));
+      if (v) return v;
+    }
+    return null;
+  },
+  say(text) {
+    if (!this.on || !sfx.on || !this.ok || document.hidden || !text) return;
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text.replace(/…/g, ', '));
+    const v = this.pick(); if (v) { u.voice = v; u.lang = v.lang; }
+    u.rate = 1.08; u.pitch = 0.92; u.volume = Math.max(0, Math.min(1, sfx.mix.master * sfx.mix.voice));
+    // The 3D auctioneer's mouth follows the speech: word boundaries open it, the end closes it.
+    u.onstart = () => this.listener?.('start');
+    u.onboundary = () => this.listener?.('boundary');
+    u.onend = () => this.listener?.('end');
+    speechSynthesis.speak(u);
+  },
+  listener: null,
+  stop() { if (this.ok) speechSynthesis.cancel(); },
+  toggle() {
+    this.on = !this.on;
+    try { localStorage.setItem('auction-voice', this.on ? 'on' : 'off'); } catch {}
+    if (!this.on) this.stop();
+  }
+};
+if (voice.ok) speechSynthesis.onvoiceschanged = () => {}; // some browsers only load their voices once asked
 
 function playSounds(prev, s) {
   if (!prev || s.phase !== 'auction') return;
   const sameLot = s.lot && prev.lot && s.lot.id === prev.lot.id;
   if (sameLot && s.bid != null && s.bid !== prev.bid) sfx.bid();
-  if (s.result && !prev.result) s.result.sold ? sfx.sold() : sfx.unsold();
+  // In the 3D arena the gavel sound is played by the arena at the moment the hammer touches the block.
+  if (s.result && !prev.result) s.result.sold ? (arena.live() ? sfx.sold(0.85) : (sfx.gavel(), sfx.sold(0.2))) : sfx.unsold();
   const myTurn = x => x?.status === 'rtm' && rtmDecider(x) === me()?.teamId;
   if (myTurn(s) && (!myTurn(prev) || s.rtm.step !== prev.rtm?.step)) sfx.beep();
 }
@@ -177,7 +261,7 @@ socket.on('tick', t => {
 socket.on('toast', toast);
 // The host removed this player: back to the home screen.
 socket.on('kicked', () => {
-  save(null); state = null; view = 'board'; draft = null;
+  voice.stop(); save(null); state = null; view = 'board'; draft = null;
   history.replaceState(null, '', '/');
   render(true);
   toast('The host removed you from the room.');
@@ -200,9 +284,9 @@ function setBackdrop() {
 
 function render(force) {
   setBackdrop();
-  if (!state) { lastKey = ''; return homeView(); }
+  if (!state) { lastKey = ''; homeView(); return arena.sync(); }
   const { timeLeft, ...rest } = state;
-  const key = JSON.stringify(rest) + view;
+  const key = JSON.stringify(rest) + view + stageMode;
   if (!force && key === lastKey) return updateClock();
   lastKey = key;
   const ui = snapshotUI();
@@ -210,6 +294,7 @@ function render(force) {
   else if (state.phase === 'auction') auctionView();
   else resultsView();
   restoreUI(ui);
+  arena.sync();
 }
 
 // Re-renders replace the page, so keep the chat draft, focus and scroll positions across them.
@@ -248,6 +333,7 @@ function topBar() {
         <span class="muted">Room</span><b>${esc(state.code)}</b><span class="chip-act">${ICON.copy}<span>Invite</span></span>
       </button>
       ${t ? `<span class="me-chip">${badge(t, 'xs')}<span>${esc(me().name)}</span></span>` : ''}
+      ${state.phase === 'auction' && voice.ok ? `<button class="icon-btn" data-act="voice" title="${voice.on ? 'Mute the auctioneer' : 'Let the auctioneer speak'}" aria-label="${voice.on ? 'Mute the auctioneer' : 'Let the auctioneer speak'}" aria-pressed="${voice.on}">${voice.on ? ICON.voiceOn : ICON.voiceOff}</button>` : ''}
       <button class="icon-btn" data-act="sound" title="${sfx.on ? 'Mute sounds' : 'Turn sounds on'}" aria-label="${sfx.on ? 'Mute sounds' : 'Turn sounds on'}">${sfx.on ? ICON.soundOn : ICON.soundOff}</button>
       <button class="icon-btn" data-act="leave" title="Leave room" aria-label="Leave room">${ICON.exit}</button>
     </div>
@@ -611,11 +697,13 @@ function auctionView() {
   if (view === 'summary') return summaryPage();
   const lot = state.lot, lead = team(state.leader), b = bidState(), r = state.result;
   const soldTo = r?.sold && team(r.teamId);
-  const bump = state.bid != null && state.bid !== lastBid;
+  const bump = state.bid != null && state.bid !== lastBid, prevBid = lastBid;
   lastBid = state.bid;
   // One-shot animations: the page re-renders on every update (chat too), so only flag them when something changed.
   const fresh = lot && lot.id !== lastLotId;
   lastLotId = lot?.id ?? null;
+  if (lot && stageMode === '3d' && canWebGL && !arena.failed) return arenaView({ lot, lead, b, r, soldTo, bump });
+  if (hallMode() && lot) return hallView({ lot, lead, b, r, soldTo, bump, fresh, prevBid });
   app.innerHTML = `${topBar()}
   <main class="page">
     <div class="auction">
@@ -626,7 +714,7 @@ function auctionView() {
           <div class="lot-body">
             <div class="lot-top">
               <span class="pill live"><span class="live-dot"></span>${esc(lot.set || 'Auction')}</span>
-              <span class="muted small">${state.remaining} players left</span>
+              <span class="lot-top-right"><span class="muted small">${state.remaining} players left</span>${stageLinks()}</span>
             </div>
             <h1 class="lot-name">${esc(lot.name)}</h1>
             <div class="tags">
@@ -657,37 +745,581 @@ function auctionView() {
             </div>
             <div class="clock" id="clock" role="timer" aria-label="Seconds left"><span id="clockNum"></span><small>sec</small></div>
           </div>
-          ${state.status === 'rtm' ? rtmPanel() : me()?.teamId ? `
-            <button class="bid-btn" data-act="bid" ${b.ok ? '' : 'disabled'}>Bid ${fmt(state.nextBid)}</button>
-            <p class="bid-hint">${esc(b.hint)}</p>`
-          : joinStrip()}
-          ${isHost() ? `<div class="host-bar">
-            <span class="host-label">Host</span>
-            <button class="btn sm" data-act="pause">${state.paused ? 'Resume' : 'Pause'}</button>
-            <button class="btn sm" data-act="skip" ${state.status === 'live' || state.status === 'rtm' ? '' : 'disabled'}>${state.status === 'rtm' ? 'Skip RTM' : 'Close lot'}</button>
-            <button class="btn sm danger" data-act="end">End auction</button>
-            <span class="host-timer"><span class="muted small">Timer</span>${timerControl(true)}</span>
-          </div>` : ''}
+          ${bidAction(b, `Bid ${fmt(state.nextBid)}`)}
+          ${hostBar(false)}
         </article>
         ` : '<article class="card empty-state">Loading next player…</article>'}
         ${auctionBoard()}
       </section>
-
-      <aside class="side">
-        ${teamsCard()}
-        ${peopleCard()}
-        ${activityCard()}
-      </aside>
+      ${auctionSide()}
     </div>
   </main>`;
   updateClock();
 }
 
+const auctionSide = () => `<aside class="side">${teamsCard()}${peopleCard()}${activityCard()}</aside>`;
+
+// The Right to Match decision, the bid button, or (without a team) the free teams to pick from.
+function bidAction(b, label, hall) {
+  if (state.status === 'rtm') return rtmPanel();
+  if (!me()?.teamId) return joinStrip();
+  return `<button class="bid-btn ${hall ? 'paddle-btn' : ''}" id="bidBtn" data-act="bid" ${b.ok ? '' : 'disabled'}>${label}</button>
+    <p class="bid-hint" id="bidHint">${esc(b.hint)}</p>`;
+}
+
+function hostBar(hall) {
+  if (!isHost()) return '';
+  const open = state.status === 'live' || state.status === 'rtm';
+  return `<div class="host-bar">
+    <span class="host-label">Host</span>
+    <button class="btn sm" data-act="pause">${state.paused ? 'Resume' : 'Pause'}</button>
+    <button class="btn sm" data-act="skip" ${open ? '' : 'disabled'}>${state.status === 'rtm' ? 'Skip RTM' : hall ? 'Bring the hammer down' : 'Close lot'}</button>
+    <button class="btn sm danger" data-act="end">End auction</button>
+    <span class="host-timer"><span class="muted small">Timer</span>${timerControl(true)}</span>
+  </div>`;
+}
+
+// ---------- the auction hall ----------
+// An auctioneer at a lectern in front of two big screens (the player, the bidding), and a table with a paddle for
+// every franchise on the floor. The auctioneer's lines come from the shared state and clock, so everyone in the room
+// sees (and hears) the same call at the same moment.
+const hash = s => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return h >>> 0; };
+const COUNTRY = { AUS: 'Australia', ENG: 'England', SA: 'South Africa', NZ: 'New Zealand', WI: 'the West Indies', AFG: 'Afghanistan',
+  SL: 'Sri Lanka', BAN: 'Bangladesh', IRE: 'Ireland', NET: 'the Netherlands', PAK: 'Pakistan' };
+const POSITION = { GK: 'goalkeeper', CB: 'centre-back', LB: 'left-back', RB: 'right-back', DEF: 'defender', CDM: 'defensive midfielder',
+  CM: 'central midfielder', CAM: 'attacking midfielder', LW: 'left winger', RW: 'right winger', ST: 'striker' };
+// How each name and amount is written on screen and how the auctioneer says it. Like the real auctioneer, teams are
+// called by their city ("Against you, Delhi") and amounts are spoken in crore and lakh ("two crore forty lakh").
+const CITY = { CSK: 'Chennai', MI: 'Mumbai', RCB: 'Bengaluru', KKR: 'Kolkata', SRH: 'Hyderabad', DC: 'Delhi', RR: 'Rajasthan', PBKS: 'Punjab', GT: 'Gujarat', LSG: 'Lucknow' };
+const SHOW = { M: fmt, N: t => (isFootball() ? t.name : CITY[t.id] || t.id), F: t => t.name };
+const SAY = {
+  M: l => {
+    if (isFootball()) return `${l} million euros`;
+    const cr = Math.floor(l / 100), lk = l % 100;
+    return cr ? `${cr} crore${lk ? ` ${lk} lakh` : ''}` : `${l} lakh`;
+  },
+  N: t => SHOW.N(t), F: t => t.name
+};
+
+function lotIntro(p) {
+  if (p.position) return `${POSITION[p.position] || ROLE[p.role].toLowerCase()}${p.rating ? `, rated ${p.rating}` : ''}`;
+  const role = ROLE[p.role].toLowerCase();
+  const uncapped = p.capped === false ? 'uncapped ' : '';
+  return p.overseas ? `${uncapped}${role} from ${COUNTRY[p.country] || p.country}` : `${uncapped}Indian ${role}`;
+}
+const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+
+// A team the auctioneer can turn to: owned, not already on top, and able to pay the next bid.
+function couldBid(t) {
+  if (!t.owner || t.removed || t.id === state.leader) return false;
+  if (t.purse < state.nextBid || t.squad.length >= state.rules.maxSquad) return false;
+  return !(hasOverseas() && state.lot.overseas && t.squad.filter(p => p.overseas).length >= state.rules.maxOverseas);
+}
+
+// What the auctioneer is saying right now: { key, text, say, pose, ask }. `ask` is the team being asked to bid.
+// The key changes whenever the line does, which is when the auctioneer animates and speaks.
+function auctioneerLine() {
+  const s = state, p = s?.lot;
+  if (!p || s.phase !== 'auction') return null;
+  const lead = team(s.leader), base = p.base, bid = s.bid, next = s.nextBid;
+  const seed = hash(`${p.id}|${bid}|${s.leader}`);
+  const pick = arr => arr[seed % arr.length];
+  const line = (stage, pose, ask, build) => ({
+    key: `${p.id}|${bid}|${s.leader}|${stage}`, pose, ask: ask?.id || null,
+    text: build(SHOW.M, SHOW.N, SHOW.F), say: build(SAY.M, SAY.N, SAY.F)
+  });
+
+  if (s.result?.sold) {
+    const t = team(s.result.teamId);
+    return line('sold', 'sold', null, (M, N, F) => `Sold! To ${F(t)}, ${M(s.result.price)}${s.result.rtm ? ', on a Right to Match card' : ''}.`);
+  }
+  if (s.result) return line('unsold', 'unsold', null, M => pick([`No bids at ${M(base)}. ${p.name}, unsold.`, `No interest. ${p.name} goes unsold.`]));
+  if (s.paused) return line('paused', 'idle', null, () => 'We’ll take a short break, ladies and gentlemen. Paddles down, please.');
+
+  if (s.status === 'rtm') {
+    const r = s.rtm, prev = team(r.team), win = team(r.winner);
+    if (r.step === 'offer') return line(`rtm-offer-${r.price}`, 'ask', prev, (M, N) => `Right to Match! ${N(prev)}, ${p.name} played for you. Will you use your card at ${M(r.price)}?`);
+    if (r.step === 'raise') return line(`rtm-raise-${r.price}`, 'ask', win, (M, N) => `${N(prev)} use the card! ${N(win)}, one final bid, or let ${p.name} go?`);
+    return line(`rtm-match-${r.price}`, 'ask', prev, (M, N) => `${N(win)} go to ${M(r.price)}. ${N(prev)}, will you match?`);
+  }
+  if (s.status !== 'live') return null;
+
+  // The last three seconds: going once, going twice, fair warning.
+  const t = s.timeLeft, elapsed = s.rules.bidSeconds - t;
+  if (t === 3) return line('call3', 'call', null, (M, N) => (bid == null ? `${M(base)}, anywhere? Going once…` : `At ${M(bid)}, with ${N(lead)}. Going once…`));
+  if (t === 2) return line('call2', 'call', null, () => 'Going twice…');
+  if (t === 1) return line('call1', 'call', null, () => pick(['Fair warning… last chance…', 'All done? Last call…']));
+
+  const others = s.teams.filter(couldBid);
+  const nudgeAt = Math.max(2, Math.round(s.rules.bidSeconds * 0.4)); // after this long the auctioneer turns to a team
+  if (bid == null) {
+    if (elapsed < nudgeAt) {
+      const set = !s.newSet ? '' : p.set === 'Unsold round' ? 'Back for a second round. ' : `Next set: ${p.set}. `;
+      return line('intro', 'intro', null, M => `${set}Player number ${s.lotNo}: ${p.name}. ${cap(lotIntro(p))}. Base price ${M(base)}.`);
+    }
+    const old = p.prevTeam && others.find(x => x.id === p.prevTeam); // the player's old team gets asked first
+    const ask = old || others[seed % others.length];
+    if (!ask) return line('nudge', 'call', null, M => `${M(base)}, anywhere? Anyone at all?`);
+    return line('nudge', 'ask', ask, (M, N) => old
+      ? `${N(ask)}, your former player. Will you open at ${M(base)}?`
+      : pick([`Who’ll start me at ${M(base)}? ${N(ask)}?`, `${N(ask)}, will you open at ${M(base)}?`, `${M(base)}, anywhere? ${N(ask)}, any interest?`]));
+  }
+
+  if (elapsed < nudgeAt) {
+    const before = (s.bids || []).slice(0, -1);
+    const big = bid >= (isFootball() ? 100 : 1000);
+    return line('ack', 'point', null, (M, N) => big ? `${M(bid)}! ${N(lead)} go big. ${M(next)}, anywhere?`
+      : !before.length ? `${M(bid)}, ${N(lead)} open the bidding. ${M(next)}, anywhere?`
+      : before.some(x => x.teamId === s.leader) ? pick([`${M(bid)}, back with ${N(lead)}. ${M(next)}?`, `${N(lead)}, ${M(bid)}. ${M(next)}, anywhere?`])
+      : `New bidder! ${N(lead)}, ${M(bid)}. ${M(next)}?`);
+  }
+  // Turn to the team that was just outbid, or any other team that could still bid.
+  const under = [...(s.bids || [])].reverse().map(x => team(x.teamId)).find(x => x && x.id !== s.leader);
+  const ask = under && others.includes(under) ? under : others[seed % others.length];
+  if (!ask) return line('nudge', 'call', null, (M, N) => `${M(bid)}, with ${N(lead)}. Any advance?`);
+  return line('nudge', 'ask', ask, (M, N) => ask === under
+    ? pick([`Against you, ${N(ask)}. ${M(next)}?`, `${N(ask)}, ${M(next)} to stay in?`, `${M(bid)} with ${N(lead)}… ${N(ask)}, ${M(next)}?`])
+    : pick([`${M(bid)} with ${N(lead)}. ${M(next)}, anywhere? ${N(ask)}?`, `${N(ask)}, any interest at ${M(next)}?`]));
+}
+
+const auct = { key: '', talkUntil: 0, talkTimer: null };
+// Runs after every render and every clock tick: updates the speech bubble, the team being asked and the pose,
+// and only animates and speaks when the line itself changes.
+function updateAuctioneer() {
+  const box = document.getElementById('auct');
+  const line = box && auctioneerLine();
+  if (!line) return;
+  if (box.dataset.key !== line.key) { // a clock tick changed the line without a re-render
+    box.dataset.key = line.key;
+    document.getElementById('auctLine').textContent = line.text;
+    box.className = box.className.replace(/\bpose-\w+/, `pose-${line.pose}`);
+  }
+  document.querySelectorAll('[data-tbl]').forEach(el => el.classList.toggle('asked', el.dataset.tbl === line.ask));
+  const btn = document.getElementById('bidBtn'), hint = document.getElementById('bidHint');
+  const mineAsked = !!line.ask && line.ask === me()?.teamId && btn && !btn.disabled;
+  btn?.classList.toggle('asked', mineAsked);
+  if (hint) {
+    hint.dataset.base ??= hint.textContent;
+    hint.textContent = mineAsked ? 'The auctioneer is looking at you. Raise your paddle? (Space)' : hint.dataset.base;
+  }
+  if (line.key === auct.key) return;
+  auct.key = line.key;
+  box.classList.remove('fresh'); void box.offsetWidth; box.classList.add('fresh', 'talking');
+  auct.talkUntil = Date.now() + Math.min(4200, 500 + line.text.length * 48);
+  clearTimeout(auct.talkTimer);
+  auct.talkTimer = setTimeout(() => document.getElementById('auct')?.classList.remove('talking'), auct.talkUntil - Date.now());
+  if (line.pose === 'sold') setTimeout(() => voice.say(line.say), 350); // after the hammer
+  else voice.say(line.say);
+}
+
+// The auctioneer: an original drawing of a man in a suit at a wooden lectern, with a gavel in one hand.
+// Poses: idle, intro (gestures to the screens), point and ask (points to the floor), call (gavel raised), sold (strike), unsold.
+const AUCTIONEER = `<svg class="auct-fig" viewBox="0 0 160 180" aria-hidden="true">
+  <defs>
+    <linearGradient id="wood" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8A5527"/><stop offset="1" stop-color="#4E2E12"/></linearGradient>
+    <linearGradient id="brass" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#F7D488"/><stop offset="1" stop-color="#B9862F"/></linearGradient>
+    <linearGradient id="suit" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#26355C"/><stop offset="1" stop-color="#172240"/></linearGradient>
+  </defs>
+  <g class="body">
+    <path d="M50 84 Q80 74 110 84 L118 114 L42 114 Z" fill="url(#suit)"/>
+    <path d="M71 80 L89 80 L80 104 Z" fill="#F2F4F8"/>
+    <path d="M78 83 L82 83 L84 98 L80 104 L76 98 Z" fill="#C8102E"/>
+    <path d="M70 80 L80 104 L64 90 Z M90 80 L80 104 L96 90 Z" fill="#1A2647"/>
+    <rect x="74" y="70" width="12" height="13" rx="3" fill="#C98D63"/>
+    <g class="head">
+      <ellipse cx="63.5" cy="57" rx="3.5" ry="5" fill="#C98D63"/><ellipse cx="96.5" cy="57" rx="3.5" ry="5" fill="#C98D63"/>
+      <ellipse cx="80" cy="55" rx="17" ry="19.5" fill="#D9A274"/>
+      <path d="M62.5 53 Q61 33 80 33 Q99 33 97.5 53 Q96 42 88 40 Q80 44 70 41 Q64 44 62.5 53 Z" fill="#2B211B"/>
+      <path d="M62.6 50 Q62 56 64 60 M97.4 50 Q98 56 96 60" stroke="#9FA5AE" stroke-width="2.4" fill="none" stroke-linecap="round"/>
+      <path d="M68 48.5 Q73 46 77 48.5 M83 48.5 Q87 46 92 48.5" stroke="#2B211B" stroke-width="1.8" fill="none" stroke-linecap="round"/>
+      <circle cx="73" cy="55" r="1.6" fill="#1B1410"/><circle cx="87" cy="55" r="1.6" fill="#1B1410"/>
+      <circle cx="73" cy="55" r="5.4" fill="rgba(255,255,255,.12)" stroke="#2A2A2A" stroke-width="1.3"/>
+      <circle cx="87" cy="55" r="5.4" fill="rgba(255,255,255,.12)" stroke="#2A2A2A" stroke-width="1.3"/>
+      <path d="M78.4 55 L81.6 55" stroke="#2A2A2A" stroke-width="1.3"/>
+      <path d="M73 64.5 Q80 61 87 64.5 Q80 66.5 73 64.5 Z" fill="#2B211B"/>
+      <ellipse class="mouth" cx="80" cy="68.2" rx="3.4" ry="1.3" fill="#7A2E2E"/>
+    </g>
+    <g class="arm-l rest"><path d="M52 88 Q38 100 50 108" stroke="url(#suit)" stroke-width="10" fill="none" stroke-linecap="round"/><circle cx="53" cy="108" r="5" fill="#D9A274"/></g>
+    <g class="arm-l point"><path d="M52 88 L26 99" stroke="url(#suit)" stroke-width="10" fill="none" stroke-linecap="round"/>
+      <circle cx="21" cy="101" r="5" fill="#D9A274"/><path d="M18 102 L10 105" stroke="#D9A274" stroke-width="3" stroke-linecap="round"/></g>
+    <g class="arm-r"><path d="M108 88 Q124 100 112 107" stroke="url(#suit)" stroke-width="10" fill="none" stroke-linecap="round"/>
+      <circle cx="109" cy="107" r="5" fill="#D9A274"/>
+      <g class="gavel"><path d="M109 107 L121 89" stroke="#6E431B" stroke-width="3.4" stroke-linecap="round"/>
+        <rect x="114" y="80" width="17" height="9" rx="2.5" fill="#9A6630" stroke="#4E2E12" stroke-width="1.2" transform="rotate(34 122.5 84.5)"/></g>
+    </g>
+  </g>
+  <circle class="bang" cx="112" cy="110" r="10" fill="none" stroke="#F7D488" stroke-width="3"/>
+  <rect x="22" y="106" width="116" height="10" rx="3" fill="#6B401B"/>
+  <path d="M30 116 L130 116 L123 180 L37 180 Z" fill="url(#wood)"/>
+  <path d="M36 122 L124 122" stroke="rgba(255,255,255,.08)" stroke-width="2"/>
+  <rect x="56" y="130" width="48" height="20" rx="3" fill="url(#brass)"/>
+  <text x="80" y="143.5" text-anchor="middle" font-size="7" font-weight="800" letter-spacing="0.6" fill="#4A3410" font-family="Inter, sans-serif">AUCTION</text>
+</svg>`;
+
+// A franchise table on the floor, seen from behind like the TV wide shot: the team-coloured table with its logo
+// standee and laptops, three people seated in team colours, and the paddle that goes up when they bid.
+function teamTable(t, raised) {
+  const owned = !!t.owner, mine = t.id === me()?.teamId;
+  const won = state.result?.sold && state.result.teamId === t.id;
+  const cls = ['tbl', owned ? '' : 'vacant', t.id === state.leader ? 'lead' : '', mine ? 'me' : '', won ? 'won' : '', raised ? 'raise' : ''].filter(Boolean).join(' ');
+  const seat = i => `<i class="person p${i}"><i class="head"></i><i class="torso"></i></i>`;
+  return `<div class="${cls}" data-tbl="${t.id}" style="${teamVars(t)}" title="${esc(t.name)}${owned ? ` · ${esc(t.owner)}` : ''}">
+    <span class="spot" aria-hidden="true"></span>
+    ${raised ? `<span class="tbl-call">${fmt(state.bid)}</span>` : ''}
+    <span class="ask-mark" aria-hidden="true">?</span>
+    <div class="tbl-top" aria-hidden="true">${owned ? `<span class="standee">${badge(t, 'sm')}</span><i class="laptop a"></i><i class="laptop b"></i>` : ''}</div>
+    ${owned ? `<span class="paddle" aria-hidden="true"><span class="paddle-head">${badge(t, 'sm')}</span><span class="paddle-stick"></span></span>` : ''}
+    <div class="seats" aria-hidden="true">${owned ? [0, 1, 2].map(seat).join('') : '<i class="chair"></i><i class="chair"></i><i class="chair"></i>'}</div>
+    <div class="plate"><b>${esc(t.id)}</b>${mine ? '<span class="you">You</span>' : ''}<span class="own">${owned ? esc(t.owner) : 'Empty'}</span></div>
+  </div>`;
+}
+
+// The broadcast's purse-remaining board: money, squad and overseas slots (and RTM cards) for every team in the room.
+// Right after a sale the buyer's purse counts down from what it was.
+function purseBoard(sale) {
+  const teams = state.teams.filter(t => t.owner), r = state.rules;
+  if (!teams.length) return '';
+  return `<div class="purse-board">
+    <span class="pb-title">Purse remaining</span>
+    <div class="pb-list">${teams.map(t => {
+      const spent = sale && sale.teamId === t.id;
+      return `<div class="pb-cell ${t.id === state.leader && !sale ? 'lead' : ''} ${t.id === me()?.teamId ? 'me' : ''} ${spent ? 'spent' : ''}" style="${teamVars(t)}">
+        ${badge(t, 'xs')}<b>${esc(t.id)}</b><span class="pb-money" ${spent ? `data-roll-from="${t.purse + sale.price}" data-roll-to="${t.purse}" data-roll-ms="1100" data-roll-delay="700"` : ''}>${fmt(t.purse)}</span>
+        <span class="pb-sub">${t.squad.length}/${r.maxSquad} players${hasOverseas() ? ` · OS ${t.squad.filter(p => p.overseas).length}/${r.maxOverseas}` : ''}${rtmMode() && (r.rtmCards || t.rtmLeft) ? ` · RTM ${t.rtmLeft}` : ''}</span>
+      </div>`;
+    }).join('')}</div>
+  </div>`;
+}
+
+// Amounts that tick up or down like a broadcast graphic: any element with data-roll-from / data-roll-to.
+function runRolls() {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  app.querySelectorAll('[data-roll-to]').forEach(el => {
+    const from = +el.dataset.rollFrom, to = +el.dataset.rollTo, ms = +(el.dataset.rollMs || 450), delay = +(el.dataset.rollDelay || 0);
+    if (!(from >= 0) || from === to) return;
+    const unit = isFootball() ? 1 : 5;
+    el.textContent = fmt(from);
+    setTimeout(() => {
+      const start = performance.now();
+      const step = now => {
+        if (!el.isConnected) return;
+        const k = Math.min(1, (now - start) / ms), e = 1 - (1 - k) ** 3;
+        el.textContent = fmt(Math.round((from + (to - from) * e) / unit) * unit);
+        if (k < 1) requestAnimationFrame(step);
+      };
+      requestAnimationFrame(step);
+    }, delay);
+  });
+}
+
+// The TV close-up: when a paddle goes up (or the hammer falls) the camera cuts to that table for a moment.
+function cameraCut(t, kind) {
+  return `<div class="cam-cut ${kind}" aria-hidden="true">
+    <span class="cam-tag"><i></i>Live · ${esc(t.name)}</span>
+    <div class="cam-view" style="${teamVars(t)}">${teamTable(t, kind === 'bid')}</div>
+    <div class="cam-lower" style="${teamVars(t)}">${badge(t, 'xs')}<b>${kind === 'won' ? 'Sold' : 'Bid'}</b><span>${fmt(kind === 'won' ? state.result.price : state.bid)}</span></div>
+  </div>`;
+}
+
+function hallView({ lot, lead, b, r, soldTo, bump, fresh, prevBid }) {
+  const line = auctioneerLine();
+  // Cricket has 10 franchises, so every table is on the floor; football only seats the clubs someone owns.
+  const tables = state.teams.length <= 12 ? state.teams : state.teams.filter(t => t.owner);
+  const half = Math.ceil(tables.length / 2);
+  const rows = tables.length > 5 ? [tables.slice(0, half), tables.slice(half)] : [tables];
+  const ladder = (state.bids || []).slice(-4).reverse();
+  const talking = Date.now() < auct.talkUntil;
+  const label = r ? (r.sold ? 'Sold' : 'Unsold') : state.status === 'rtm' ? 'Right to Match' : state.bid == null ? 'Base price' : 'Current bid';
+  const holder = rtmHolder(lot);
+  // One-shot sequences: the hammer (SOLD / UNSOLD) and the Right to Match graphic play once, not on every re-render.
+  const resultKey = r ? `${lot.id}-${r.sold ? r.teamId : 'unsold'}` : '';
+  const hammer = !!r && resultKey !== lastHallResult;
+  lastHallResult = resultKey;
+  const rtmKey = state.status === 'rtm' ? `${lot.id}-${state.rtm.step}-${state.rtm.price}` : '';
+  const rtmFresh = !!rtmKey && rtmKey !== lastLedRtm;
+  lastLedRtm = rtmKey;
+  const earlier = state.sold.filter(x => x.id !== lot.id).map(x => x.price);
+  const record = r?.sold && earlier.length && r.price > Math.max(...earlier);
+  const rtmTeam = state.status === 'rtm' && team(state.rtm.team);
+  const cut = bump && lead && !r ? cameraCut(lead, 'bid') : hammer && soldTo ? cameraCut(soldTo, 'won') : '';
+  app.innerHTML = `${topBar()}
+  <main class="page">
+    <article class="card hall ${state.paused ? 'paused' : ''}" ${lead ? `style="${teamVars(lead)}"` : ''}>
+      <header class="hall-top">
+        <span class="pill live"><span class="live-dot"></span>${esc(lot.set || 'Auction')}</span>
+        <span class="lot-no">Player ${state.lotNo}</span>
+        <span class="hall-top-right"><span class="muted small">${state.remaining} players left</span>${stageLinks()}</span>
+      </header>
+
+      <div class="arena ${hammer && r.sold ? 'shake' : ''}">
+        <div class="rig" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        <div class="stage-set auct pose-${line?.pose || 'idle'} ${talking ? 'talking' : ''}" id="auct" data-key="${esc(line?.key || '')}">
+          <div class="podium"><div class="auctioneer">${AUCTIONEER}</div></div>
+
+          <div class="led ${fresh ? 'enter' : ''} ${r ? (r.sold ? 'is-sold' : 'is-unsold') : ''} ${hammer ? 'hammer' : ''}" ${soldTo ? `style="${teamVars(soldTo)}"` : ''}>
+            ${fresh ? '<span class="led-wipe" aria-hidden="true"></span>' : ''}
+            <div class="led-brand"><span>Player auction · No. ${state.lotNo}</span><span>${esc(lot.set || '')}</span></div>
+            <div class="led-body">
+              <div class="led-photo">${avatar(lot, 'photo')}</div>
+              <div class="led-info">
+                <h1 class="lot-name">${esc(lot.name)}</h1>
+                <div class="tags">
+                  <span class="tag">${ROLE[lot.role]}</span>
+                  ${lot.position ? `<span class="tag">${esc(lot.position)}</span><span class="tag rating-tag">★ ${lot.rating ?? '–'}</span>` : ''}
+                  ${lot.country ? `<span class="tag ${lot.overseas ? 'os' : ''}">${esc(lot.country === 'IND' ? 'India' : (COUNTRY[lot.country] || lot.country).replace(/^the /, ''))}${lot.overseas ? ' · Overseas' : ''}</span>` : ''}
+                  ${lot.capped === false ? '<span class="tag">Uncapped</span>' : ''}
+                  ${lot.prevTeam ? `<span class="tag">${lot.teamIsMain ? 'IPL team' : 'Last IPL team'}: ${esc(lot.prevTeam)}</span>` : ''}
+                  ${holder ? `<span class="tag rtm-chip" title="${esc(holder.id)} can use Right to Match on this player">RTM: ${esc(holder.id)}</span>` : ''}
+                </div>
+                <dl class="lot-stats"><div><dt>Base price</dt><dd>${fmt(lot.base)}</dd></div>${lotStats(lot)}</dl>
+              </div>
+            </div>
+            ${rtmTeam ? `<div class="led-rtm ${rtmFresh ? 'flip' : ''}" style="${teamVars(rtmTeam)}">${badge(rtmTeam, 'sm')}<span><b>Right to Match</b>${esc(rtmTeam.name)}${state.rtm.step === 'raise' ? ` · ${esc(state.rtm.winner)} to make a final bid` : ''}</span><b class="led-rtm-price">${fmt(state.rtm.price)}</b></div>` : ''}
+            ${r ? `<div class="led-result">${r.sold
+              ? `<span class="lr-word">Sold</span>
+                 <span class="lr-logo">${badge(soldTo, 'md')}</span>
+                 <span class="lr-team">to ${esc(soldTo.name)}${r.rtm ? ' <span class="rtm-tag">RTM</span>' : ''}</span>
+                 <span class="lr-price" ${hammer ? `data-roll-from="${lot.base}" data-roll-to="${r.price}" data-roll-ms="900" data-roll-delay="350"` : ''}>${fmt(r.price)}</span>
+                 ${record ? '<span class="lr-record">Most expensive buy so far</span>' : ''}`
+              : '<span class="lr-word">Unsold</span>'}</div>` : ''}
+          </div>
+
+          <div class="side-screen ${bump && lead ? 'flash' : ''} ${r ? (r.sold ? 'is-sold' : 'is-unsold') : ''}" id="bidCard" ${(soldTo || lead) ? `style="${teamVars(soldTo || lead)}"` : ''}>
+            <div class="bs-top"><span class="label">${label}</span><div class="clock" id="clock" role="timer" aria-label="Seconds left"><span id="clockNum"></span><small>sec</small></div></div>
+            <div class="amount ${bump ? 'bump' : ''}" ${bump && !r ? `data-roll-from="${prevBid ?? lot.base}" data-roll-to="${state.bid}"` : ''}>${r?.sold ? fmt(r.price) : state.bid == null ? fmt(lot.base) : fmt(state.bid)}</div>
+            <div class="leader ${bump ? 'swap' : ''}">${soldTo ? `${badge(soldTo, 'xs')}<span><b>${esc(soldTo.name)}</b></span>`
+              : r ? '<span class="muted">No bids</span>'
+              : lead ? `${badge(lead, 'xs')}<span><b>${esc(lead.name)}</b></span>` : '<span class="muted">Waiting for a paddle</span>'}</div>
+            ${ladder.length ? `<ol class="ladder">${ladder.map((x, i) => { const t = team(x.teamId); return t ? `<li class="${i === 0 ? 'top' : ''} ${i === 0 && bump ? 'new' : ''}">${badge(t, 'xs')}<span>${esc(t.id)}</span><b>${fmt(x.amount)}</b></li>` : ''; }).join('')}</ol>` : ''}
+          </div>
+
+          <div class="caption" role="status" aria-live="polite"><span class="caption-who">Auctioneer</span><p id="auctLine">${esc(line?.text || '')}</p></div>
+          <div class="deck" aria-hidden="true"></div>
+        </div>
+
+        <div class="floor">
+          ${rows.map((row, i) => `<div class="tbl-row ${rows.length > 1 && i === 0 ? 'back' : 'front'}">${row.map(t => teamTable(t, bump && t.id === state.leader && !r)).join('')}</div>`).join('')}
+        </div>
+        ${cut}
+      </div>
+
+      ${purseBoard(hammer && r.sold ? { teamId: r.teamId, price: r.price } : null)}
+      <div class="hall-action">
+        ${state.paused ? '<div class="banner paused">Auction paused by the host</div>' : ''}
+        ${bidAction(b, `<span class="pb-icon" aria-hidden="true"></span>Raise paddle · ${fmt(state.nextBid)}`, true)}
+      </div>
+      ${isHost() ? `<div class="hall-host">${hostBar(true)}</div>` : ''}
+    </article>
+
+    <div class="auction below">
+      <section class="stage">${auctionBoard()}</section>
+      ${auctionSide()}
+    </div>
+  </main>`;
+  updateClock();
+  runRolls();
+}
+
+// ---------- the 3D arena ----------
+// public/arena/*.js is loaded only when the 3D view is first shown. It watches `state` through the bridge below and
+// animates it; it never talks to the server. If WebGL or the module fails, the 2D hall takes over.
+let arenaDrawer = null;   // the HUD drawer that is open: board | teams | activity | host | settings
+let camMode = store.get('auction-cam', 'broadcast'); // broadcast | owner | free
+const STAGES = [['3d', '3D arena'], ['hall', '2D hall'], ['classic', 'Classic']];
+const stageLinks = () => STAGES.filter(([k]) => k !== stageMode && (k !== '3d' || canWebGL))
+  .map(([k, l], i) => `<button class="link ${i === 0 ? 'accent' : ''}" data-act="stage" data-m="${k}">${l}</button>`).join('');
+
+function setStage(m) {
+  if (m === '3d' && !canWebGL) return toast('The 3D arena needs WebGL, which this browser does not have.');
+  stageMode = m; store.set('auction-stage', m); auct.key = '';
+  if (m === '3d') arena.failed = false;
+  if (m === 'classic') voice.stop();
+  render(true);
+}
+function setCam(m) {
+  if (!arena.api) return;
+  if (!arena.api.setMode(m)) return toast(`Pick a ${TEAM_WORD()} first, then you can sit at its table.`);
+  camMode = m; store.set('auction-cam', m); render(true);
+}
+
+const arena = {
+  api: null, mod: null, loading: null, failed: false, visible: false, label: 'Wide',
+  quality: store.get('auction-quality', 'auto'),
+  showFps: store.get('auction-fps', 'off') === 'on',
+  wanted() { return !!(state && state.phase === 'auction' && view === 'board' && stageMode === '3d' && canWebGL && state.lot && !this.failed); },
+  live() { return !!this.api && this.visible; },
+  // Called after every render and clock tick.
+  sync() {
+    const want = this.wanted();
+    document.body.classList.toggle('arena-on', want);
+    if (!want) {
+      if (this.api && this.visible) { this.api.hide(); this.visible = false; }
+      return;
+    }
+    if (!this.api) return this.ensure();
+    if (!this.visible) { this.api.show(); this.visible = true; }
+    this.api.sync();
+  },
+  setQuality(q) { this.quality = q; store.set('auction-quality', q); this.api?.setQuality(q === 'auto' ? this.mod.autoQuality() : q); },
+  setFps(v) { this.showFps = v; store.set('auction-fps', v ? 'on' : 'off'); this.api?.setShowFps(v); },
+  ensure() {
+    if (this.api || this.loading || this.failed) return;
+    arenaLoading('Loading the 3D engine', 0.05);
+    const t0 = performance.now();
+    this.loading = (async () => {
+      try {
+        const mod = await import('/arena/arena.js');
+        this.mod = mod;
+        const api = await mod.createArena(document.getElementById('arena3d'), arenaBridge, { quality: this.quality === 'auto' ? null : this.quality, showFps: this.showFps });
+        this.api = api; this.visible = true; this.loadMs = Math.round(performance.now() - t0);
+        if (camMode !== 'broadcast' && !api.setMode(camMode)) camMode = 'broadcast';
+        arenaLoading(null);
+        this.sync(); render(true);
+      } catch (err) {
+        console.error('3D arena failed to start', err);
+        this.failed = true; arenaLoading(null);
+        toast('The 3D arena could not start here, so you are in the 2D hall.');
+        render(true);
+      } finally { this.loading = null; }
+    })();
+  }
+};
+
+// What the arena may read. Everything is derived from the server state; nothing here changes it.
+const arenaBridge = {
+  state: () => state, me, fmt, sfx, voice, rtmMode,
+  line: () => auctioneerLine(),
+  unit: () => (isFootball() ? 1 : 5),
+  lotInfo(p) {
+    const holder = rtmHolder(p);
+    const tags = [[ROLE[p.role], false]];
+    if (p.position) tags.push([`${p.position} · ★ ${p.rating ?? '–'}`, false]);
+    if (p.country) tags.push([`${p.country === 'IND' ? 'India' : (COUNTRY[p.country] || p.country).replace(/^the /, '')}${p.overseas ? ' · Overseas' : ''}`, !!p.overseas]);
+    if (p.capped === false) tags.push(['Uncapped', false]);
+    if (p.prevTeam) tags.push([`${p.teamIsMain ? 'IPL team' : 'Last team'}: ${p.prevTeam}`, false]);
+    if (holder) tags.push([`RTM: ${holder.id}`, true]);
+    return { tags, stats: lotStatPairs(p) };
+  },
+  rtmText() {
+    const r = state.rtm; if (!r) return '';
+    const prev = team(r.team), win = team(r.winner);
+    return r.step === 'offer' ? `${prev.name} can use a card · ${win.id} won the bidding`
+      : r.step === 'raise' ? `${win.name} gets one final raise` : `${prev.name} can match ${win.id}'s raise`;
+  },
+  progress: (step, pct) => arenaLoading(step, pct),
+  camera(label) { arena.label = label; const el = document.getElementById('camLabel'); if (el) el.textContent = label; }
+};
+
+// "Entering the auction arena" while the 3D module loads, with a way out to the 2D views.
+function arenaLoading(step, pct) {
+  let el = document.getElementById('arenaLoading');
+  if (step == null) {
+    if (el) { el.classList.add('done'); setTimeout(() => el.remove(), 650); el.id = ''; }
+    return;
+  }
+  if (!el) {
+    el = document.createElement('div'); el.id = 'arenaLoading'; el.className = 'arena-loading';
+    el.innerHTML = `<div class="al-box" role="status" aria-live="polite">
+      <span class="al-kicker">Player auction · Live</span>
+      <h1 class="al-title">Entering ${isFootball() ? 'the Transfer Auction' : 'IPL Auction'} Arena</h1>
+      <div class="al-bar"><i></i></div><p class="al-step"></p>
+      <div class="al-actions"><button class="btn" data-al="classic">Classic mode</button><button class="btn" data-al="hall">2D hall</button></div>
+    </div>`;
+    el.addEventListener('click', e => {
+      const b = e.target.closest('[data-al]'); if (!b) return;
+      arenaLoading(null); setStage(b.dataset.al);
+    });
+    document.body.appendChild(el);
+  }
+  el.querySelector('.al-step').textContent = step;
+  if (pct != null) el.querySelector('.al-bar i').style.width = `${Math.round(pct * 100)}%`;
+}
+
+function arenaDrawerBody() {
+  const head = title => `<div class="ah-drawer-head"><h2>${title}</h2><button class="link" data-act="drawer" data-d="${arenaDrawer}">Close</button></div>`;
+  if (arenaDrawer === 'board') return head('Auction board') + auctionBoard();
+  if (arenaDrawer === 'teams') return head('Teams & purses') + teamsCard();
+  if (arenaDrawer === 'activity') return head('Activity & chat') + activityCard() + peopleCard();
+  if (arenaDrawer === 'host' && isHost()) return head('Host controls') + `<section class="card">${hostBar(true)}</section>`;
+  const st = arena.api?.stats();
+  const slider = (k, label) => `<label><span>${label}</span><input type="range" min="0" max="100" step="5" value="${Math.round(sfx.mix[k] * 100)}" data-mix="${k}" aria-label="${label} volume"><span data-mixv="${k}">${Math.round(sfx.mix[k] * 100)}</span></label>`;
+  return head('Settings') + `<section class="card ah-settings">
+    <div class="ah-row"><span class="ah-label">Graphics</span>
+      <span class="ah-seg seg">${['auto', 'ultra', 'high', 'medium', 'low'].map(q => `<button class="${arena.quality === q ? 'on' : ''}" data-act="quality" data-q="${q}">${cap(q)}</button>`).join('')}</span></div>
+    <div class="ah-row"><span class="ah-label">View</span>
+      <span class="ah-seg seg">${STAGES.map(([k, l]) => `<button class="${stageMode === k ? 'on' : ''}" data-act="stage" data-m="${k}">${l}</button>`).join('')}</span></div>
+    <div class="ah-row"><span class="ah-label">Frame rate counter</span><button class="btn sm" data-act="fps">${arena.showFps ? 'Hide' : 'Show'}</button></div>
+    ${st ? `<p class="ah-note">Measured here: ${st.fps} fps at ${st.dpr.toFixed(2)}× resolution (${cap(st.quality)}), ${st.calls} draw calls, ${st.humans} characters.${arena.loadMs ? ` Loaded in ${(arena.loadMs / 1000).toFixed(1)} s.` : ''}</p>` : ''}
+    <span class="ah-label">Sound mix</span>
+    ${slider('master', 'Master')}${slider('voice', 'Auctioneer')}${slider('ambient', 'Hall ambience')}${slider('sfx', 'Effects')}
+    <p class="ah-note">The auctioneer uses your browser's built-in speech voice. The characters are stylised 3D figures built in code, not scanned people.</p>
+  </section>`;
+}
+
+function arenaView({ lot, lead, b, r, soldTo, bump }) {
+  const line = auctioneerLine();
+  const mt = me()?.teamId && team(me().teamId), rules = state.rules;
+  const talking = Date.now() < auct.talkUntil;
+  const label = r ? (r.sold ? 'Sold' : 'Unsold') : state.status === 'rtm' ? 'Right to Match' : state.bid == null ? 'Base price' : 'Current bid';
+  const who = soldTo || (r ? null : lead);
+  const tabs = [['board', 'Board'], ['teams', 'Teams'], ['activity', 'Activity'], ...(isHost() ? [['host', 'Host']] : []), ['settings', 'Settings']];
+  if (arenaDrawer === 'host' && !isHost()) arenaDrawer = null;
+  const os = mt ? mt.squad.filter(p => p.overseas).length : 0;
+  const iconBtn = (act, title, icon, pressed) => `<button class="icon-btn" data-act="${act}" title="${title}" aria-label="${title}" ${pressed != null ? `aria-pressed="${pressed}"` : ''}>${icon}</button>`;
+  app.innerHTML = `<div class="arena-hud">
+    <header class="ah-top">
+      <span class="hud-panel ah-chip ah-live"><i></i>Live</span>
+      <span class="hud-panel ah-chip ah-set">${esc(lot.set || 'Auction')} · <b>Player ${state.lotNo}</b></span>
+      <button class="hud-panel ah-chip ah-room" data-act="copy" title="Copy invite link"><span class="muted">Room</span><b>${esc(state.code)}</b></button>
+      <span class="hud-panel ah-chip ah-cam">Camera · <b id="camLabel">${esc(camMode === 'owner' ? 'Your seat' : camMode === 'free' ? 'Free camera' : arena.label)}</b></span>
+      <span class="ah-spacer"></span>
+      ${arena.showFps ? '<span class="hud-panel ah-fps" id="arenaFps">measuring…</span>' : ''}
+      <span class="hud-panel ah-seg" role="group" aria-label="Camera">${[['broadcast', 'Broadcast'], ['owner', 'Owner'], ['free', 'Free']].map(([k, l]) =>
+        `<button class="${camMode === k ? 'on' : ''}" data-act="cam" data-m="${k}" aria-pressed="${camMode === k}" ${k === 'owner' && !mt ? 'disabled title="Pick a team to sit at its table"' : ''}>${l}</button>`).join('')}</span>
+      <span class="hud-panel ah-seg ah-stage" role="group" aria-label="View">${STAGES.map(([k, l]) => `<button class="${stageMode === k ? 'on' : ''}" data-act="stage" data-m="${k}" aria-pressed="${stageMode === k}">${l}</button>`).join('')}</span>
+      <span class="hud-panel ah-icons">
+        ${iconBtn('fullscreen', 'Fullscreen', '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>')}
+        ${voice.ok ? iconBtn('voice', voice.on ? 'Mute the auctioneer' : 'Let the auctioneer speak', voice.on ? ICON.voiceOn : ICON.voiceOff, voice.on) : ''}
+        ${iconBtn('sound', sfx.on ? 'Mute sounds' : 'Turn sounds on', sfx.on ? ICON.soundOn : ICON.soundOff)}
+        ${iconBtn('leave', 'Leave room', ICON.exit)}
+      </span>
+    </header>
+    <div class="ah-mid">
+      ${camMode === 'free' ? '<span class="hud-panel ah-hint">Drag to orbit · scroll to zoom · right-drag to pan</span>' : ''}
+      <nav class="ah-tabs" aria-label="Panels">${tabs.map(([k, l]) => `<button class="hud-panel ${arenaDrawer === k ? 'on' : ''}" data-act="drawer" data-d="${k}" aria-expanded="${arenaDrawer === k}">${l}</button>`).join('')}</nav>
+      ${arenaDrawer ? `<aside class="hud-panel ah-drawer">${arenaDrawerBody()}</aside>` : ''}
+      <div class="hud-panel ah-caption auct pose-${line?.pose || 'idle'} ${talking ? 'talking' : ''}" id="auct" data-key="${esc(line?.key || '')}" role="status" aria-live="polite">
+        <span class="caption-who">Auctioneer</span><p id="auctLine">${esc(line?.text || '')}</p>
+      </div>
+    </div>
+    <footer class="ah-console">
+      <div class="hud-panel ah-box ah-team">${mt ? `${badge(mt, 'sm')}<div class="ah-tinfo"><b>${esc(mt.name)}</b><span class="ah-money">${fmt(mt.purse)}</span>
+        <span class="ah-sub">${mt.squad.length}/${rules.maxSquad} players${hasOverseas() ? ` · OS ${os}/${rules.maxOverseas}` : ''}${rtmMode() ? ` · RTM ${mt.rtmLeft}` : ''}</span></div>`
+        : `<div class="ah-tinfo"><span class="ah-label">Watching</span><b>No ${TEAM_WORD()} yet</b></div>`}</div>
+      <div class="hud-panel ah-box ah-bid" id="bidCard" ${who ? `style="${teamVars(who)}"` : ''}>
+        <span class="ah-label">${label}</span>
+        <div class="amount ${bump ? 'bump' : ''}">${r?.sold ? fmt(r.price) : fmt(state.bid ?? lot.base)}</div>
+        <div class="leader">${who ? `${badge(who, 'xs')}<span><b>${esc(who.name)}</b></span>` : `<span class="muted">${r ? 'No bids' : 'Waiting for a paddle'}</span>`}</div>
+        ${!r && state.status === 'live' && state.bid != null ? `<span class="ah-next">Next bid ${fmt(state.nextBid)}</span>` : ''}
+      </div>
+      <div class="hud-panel ah-clock"><div class="clock" id="clock" role="timer" aria-label="Seconds left"><span id="clockNum"></span><small>sec</small></div></div>
+      <div class="hud-panel ah-act">
+        ${state.paused ? '<div class="banner paused">Auction paused by the host</div>' : ''}
+        ${bidAction(b, `<span class="pb-icon" aria-hidden="true"></span>Raise paddle · ${fmt(state.nextBid)}`, true)}
+      </div>
+    </footer>
+  </div>`;
+  updateClock();
+}
+
 // IPL career numbers from the player lists: batting for batters, bowling for bowlers, a mix for all-rounders.
 function lotStats(p) {
+  return lotStatPairs(p).map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('');
+}
+function lotStatPairs(p) {
   const s = p.stats;
-  if (p.position) return `<div><dt>Position</dt><dd>${esc(p.position)}</dd></div><div><dt>Rating</dt><dd>${p.rating ?? '–'}</dd></div>`;
-  if (!s) return `<div><dt>Role</dt><dd>${ROLE[p.role]}</dd></div><div><dt>Nationality</dt><dd>${p.overseas ? 'Overseas' : 'Indian'}</dd></div>`;
+  if (p.position) return [['Position', p.position], ['Rating', p.rating ?? '–']];
+  if (!s) return [['Role', ROLE[p.role]], ['Nationality', p.overseas ? 'Overseas' : 'Indian']];
   const items = [];
   if (s.m != null) items.push(['IPL matches', s.m]);
   const bowl = s.wkts != null && (p.role === 'BOWL' || s.runs == null);
@@ -703,7 +1335,7 @@ function lotStats(p) {
     else if (s.hs) items.push(['Highest', s.hs]);
   }
   if (items.length === 1) items.push(['Role', ROLE[p.role]]);
-  return items.slice(0, 3).map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('');
+  return items.slice(0, 3);
 }
 
 // "₹120 cr" when every team has the same purse, otherwise a note that it varies.
@@ -908,6 +1540,8 @@ function updateClock() {
   c.classList.toggle('warn', live && t > 3 && t <= 5);
   document.getElementById('bidCard')?.classList.toggle('urgent', live && t <= 3);
   document.getElementById('clockNum').textContent = live || state.paused && (state.status === 'live' || rtm) ? t : '–';
+  updateAuctioneer();
+  if (arena.api && arena.visible) arena.api.sync(); // the arena's LED clock and the auctioneer's calls follow the ticks
 }
 
 function subNav() {
@@ -1302,17 +1936,19 @@ function editXI(act, id) {
 function celebrate() {
   const r = state.result;
   const key = r ? `${state.lot?.id}-${r.sold ? r.teamId : 'unsold'}` : '';
+  // In the auction hall the LED wall shows SOLD / UNSOLD itself, so the pop-up card is only for the classic view.
+  const hall = hallMode() && view === 'board';
   if (key && key !== lastSold && state.phase === 'auction') {
     if (r.sold) {
       const t = team(r.teamId);
       confetti([t.color, t.alt || t.color, '#F5B841', '#FFFFFF']);
-      stamp(`<span class="gavel">${GAVEL}</span>
+      if (!hall) stamp(`<span class="gavel">${GAVEL}</span>
         <div class="stamp-card">${badge(t, 'md')}<b class="stamp-word">Sold!</b>
           <span class="stamp-name">${esc(state.lot.name)}</span>
           <span class="stamp-to">to ${esc(t.name)}${r.rtm ? ' <span class="rtm-tag">using RTM</span>' : ''}</span>
           <span class="stamp-price">${fmt(r.price)}</span></div>`, 'sold', teamVars(t));
     } else {
-      stamp(`<div class="stamp-card"><b class="stamp-word">Unsold</b><span class="stamp-name">${esc(state.lot.name)}</span></div>`, 'unsold');
+      if (!hall) stamp(`<div class="stamp-card"><b class="stamp-word">Unsold</b><span class="stamp-name">${esc(state.lot.name)}</span></div>`, 'unsold');
     }
   }
   lastSold = key;
@@ -1368,9 +2004,22 @@ app.addEventListener('click', e => {
     navigator.clipboard?.writeText(url).then(() => toast('Invite link copied. Send it to your friends.'), () => toast(url));
   }
   else if (act === 'share') navigator.share?.({ title: 'IPL Auction Room', text: 'Join my IPL auction! Tap the link and enter your name.', url: inviteUrl() }).catch(() => {});
-  else if (act === 'sound') { sfx.toggle(); render(true); toast(sfx.on ? 'Sounds on' : 'Sounds off'); }
+  else if (act === 'sound') { sfx.toggle(); if (!sfx.on) voice.stop(); render(true); toast(sfx.on ? 'Sounds on' : 'Sounds off'); }
+  else if (act === 'voice') {
+    voice.toggle(); render(true);
+    toast(voice.on ? (sfx.on ? 'The auctioneer will speak' : 'Turn sounds on to hear the auctioneer') : 'Auctioneer muted');
+  }
+  else if (act === 'stage') setStage(el.dataset.m);
+  else if (act === 'cam') setCam(el.dataset.m);
+  else if (act === 'drawer') { arenaDrawer = arenaDrawer === el.dataset.d ? null : el.dataset.d; render(true); }
+  else if (act === 'quality') { arena.setQuality(el.dataset.q); render(true); }
+  else if (act === 'fps') { arena.setFps(!arena.showFps); render(true); }
+  else if (act === 'fullscreen') {
+    if (document.fullscreenElement) document.exitFullscreen?.();
+    else document.documentElement.requestFullscreen?.().catch(() => toast('Fullscreen is not available here.'));
+  }
   else if (act === 'timer') socket.emit('setTimer', { seconds: Number(el.dataset.s) });
-  else if (act === 'leave') { socket.emit('leave'); save(null); state = null; view = 'board'; draft = null; history.replaceState(null, '', '/'); render(true); }
+  else if (act === 'leave') { voice.stop(); socket.emit('leave'); save(null); state = null; view = 'board'; draft = null; history.replaceState(null, '', '/'); render(true); }
   else if (act === 'rank') socket.emit('rankTeams', null, res => res?.ok || toast(res?.error || 'Could not rank the teams.'));
   else if (act === 'trade-to') { tradeDraft = { to: el.dataset.team, give: [], get: [], giveCash: '', getCash: '' }; render(true); }
   else if (act === 'trade-pick') {
@@ -1434,6 +2083,12 @@ app.addEventListener('click', e => {
 
 // Trade cash boxes keep their value in the draft across re-renders.
 app.addEventListener('input', e => {
+  const mix = e.target.dataset.mix;
+  if (mix) {
+    sfx.unlock(); sfx.setMix(mix, Number(e.target.value) / 100);
+    const out = app.querySelector(`[data-mixv="${mix}"]`); if (out) out.textContent = e.target.value;
+    return;
+  }
   if (e.target.dataset.cash && tradeDraft) {
     tradeDraft[e.target.dataset.cash] = e.target.value;
     const out = document.getElementById('tradeSummary');
@@ -1456,5 +2111,10 @@ app.addEventListener('submit', e => {
 document.addEventListener('keydown', e => {
   if (e.code === 'Space' && state?.phase === 'auction' && view === 'board' && !['INPUT', 'BUTTON'].includes(document.activeElement.tagName)) {
     e.preventDefault(); if (bidState().ok) socket.emit('bid');
+  }
+  // C cycles the 3D camera: broadcast, your seat, free
+  if (e.key.toLowerCase() === 'c' && arena.live() && !e.ctrlKey && !e.metaKey && !['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName)) {
+    const modes = ['broadcast', 'owner', 'free'].filter(m => m !== 'owner' || me()?.teamId);
+    setCam(modes[(modes.indexOf(camMode) + 1) % modes.length]);
   }
 });

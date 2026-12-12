@@ -802,3 +802,348 @@ body[data-sport="cricket"] .flood { opacity: 1; }
 
 @media (max-width: 600px) { .stamp .gavel { width: 72px; height: 72px; top: -46px; right: -30px; } .stamp-card { padding: 14px 22px 16px; } }
 @media (prefers-reduced-motion: reduce) { .flood, #fx { display: none; } }
+
+/* ---------- auction hall ---------- */
+/* Laid out like the real IPL auction: a ballroom stage with the auctioneer at a podium beside a huge LED wall, the
+   franchise tables in rows on the floor (seen from behind, like the TV wide shot) and a purse-remaining board. */
+.lot-top-right, .hall-top-right { display: inline-flex; align-items: center; gap: 12px; }
+.hall { overflow: clip; padding: 0; }
+.hall-top { display: flex; align-items: center; gap: 10px; padding: 11px 16px; border-bottom: 1px solid var(--border); background: rgba(5,8,18,.6); }
+.lot-no { font-size: 12px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: var(--accent); }
+.hall-top-right { margin-left: auto; }
+.auction.below { margin-top: 20px; }
+
+.arena { position: relative; overflow: hidden; isolation: isolate;
+  background: radial-gradient(70% 45% at 50% 0%, rgba(110,140,255,.14), transparent 70%), linear-gradient(180deg, #05080F 0%, #0A1024 46%, #0D1230 100%); }
+
+/* lighting rig and beams */
+.rig { position: absolute; inset: 0 0 auto; height: 14px; display: flex; justify-content: space-around; padding: 0 6%; z-index: 0; pointer-events: none;
+  background: linear-gradient(180deg, #151B2C, #0B0F1C); border-bottom: 1px solid #1E2740; }
+.rig i { position: relative; width: 16px; height: 9px; margin-top: 4px; border-radius: 0 0 8px 8px; background: #FFF4D6; box-shadow: 0 0 14px 4px rgba(255,236,190,.45); }
+.rig i::after { content: ''; position: absolute; top: 8px; left: 50%; width: 240px; height: 560px; transform: translateX(-50%); opacity: .55;
+  background: linear-gradient(180deg, rgba(255,240,205,.16), rgba(255,240,205,0) 85%); clip-path: polygon(46% 0, 54% 0, 100% 100%, 0 100%); }
+.rig i:nth-child(odd)::after { transform: translateX(-50%) rotate(9deg); transform-origin: 50% 0; }
+.rig i:nth-child(even)::after { transform: translateX(-50%) rotate(-9deg); transform-origin: 50% 0; }
+
+/* the stage: podium, LED wall, side screen, caption, stage deck */
+.stage-set { position: relative; z-index: 1; display: grid; grid-template-columns: 170px minmax(0, 1fr) 236px;
+  grid-template-areas: "pod led bid" "pod cap cap" "deck deck deck"; gap: 12px 16px; padding: 22px 22px 0; }
+.podium { grid-area: pod; align-self: end; display: grid; justify-items: center; margin-bottom: -4px; z-index: 2; }
+.auctioneer { width: 170px; height: 190px; }
+.led, .side-screen { position: relative; overflow: hidden; border-radius: 6px; border: 6px solid #04060C;
+  background: linear-gradient(180deg, #0E1A42 0%, #0A1230 60%, #080E26 100%);
+  box-shadow: 0 0 0 1px #2A3558, 0 18px 50px rgba(0,0,0,.6), 0 0 60px rgba(80,120,255,.16); }
+.led::after, .side-screen::after { /* LED pixel grid */
+  content: ''; position: absolute; inset: 0; pointer-events: none; opacity: .5;
+  background: repeating-linear-gradient(0deg, rgba(0,0,0,.18) 0 1px, transparent 1px 3px), repeating-linear-gradient(90deg, rgba(0,0,0,.12) 0 1px, transparent 1px 3px); }
+.led { grid-area: led; display: flex; flex-direction: column; min-height: 214px; }
+.led-brand { display: flex; justify-content: space-between; gap: 10px; padding: 6px 14px; font-size: 11px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase;
+  color: var(--accent-ink); background: linear-gradient(90deg, var(--accent), #FFD27A 60%, var(--accent-2)); }
+.led-body { flex: 1; display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 18px; padding: 14px; }
+.led-photo { width: 150px; height: 168px; }
+.led-photo .avatar.photo { border-radius: 4px; background: linear-gradient(160deg, #24305A, #121A38); }
+.led-info { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.led .lot-name { font-size: clamp(24px, 2.8vw, 34px); text-transform: uppercase; letter-spacing: .01em; text-shadow: 0 0 24px rgba(120,160,255,.35); }
+.led .lot-stats { margin-top: auto; background: rgba(255,255,255,.06); border-color: rgba(255,255,255,.08); }
+.led .lot-stats > div { background: rgba(8,14,38,.85); }
+.led.enter .led-body { animation: ledIn .6s ease-out; }
+.led.enter .led-photo { animation: photoIn .7s ease-out; }
+@keyframes ledIn { 0% { opacity: 0; filter: brightness(2.5); } 30% { opacity: 1; } 100% { filter: none; } }
+.led-result { position: absolute; inset: 0; z-index: 2; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; text-align: center;
+  background: radial-gradient(circle at 50% 40%, color-mix(in srgb, var(--c) 85%, #fff 10%), color-mix(in srgb, var(--c) 70%, #000) 80%);
+  color: var(--ink); animation: ledResult .5s cubic-bezier(.3,1.4,.5,1); }
+.led-result .lr-word { font-size: clamp(44px, 6vw, 72px); font-weight: 900; letter-spacing: .08em; text-transform: uppercase; line-height: 1; text-shadow: 0 4px 0 rgba(0,0,0,.25); }
+.led-result .lr-team { font-size: 18px; font-weight: 800; }
+.led-result .lr-price { font-size: 26px; font-weight: 900; }
+.led-result .badge.md { --s: 46px; }
+.led.is-unsold .led-result { background: radial-gradient(circle at 50% 40%, #47506A, #1A2033 80%); color: #D4DAE8; }
+@keyframes ledResult { from { opacity: 0; transform: scale(1.15); filter: brightness(2); } }
+
+.side-screen { grid-area: bid; display: flex; flex-direction: column; gap: 4px; padding: 12px 14px;
+  transform: perspective(900px) rotateY(-9deg); transform-origin: 0 50%;
+  border-color: #04060C; box-shadow: 0 0 0 1px color-mix(in srgb, var(--c) 60%, #2A3558), 0 18px 50px rgba(0,0,0,.6), 0 0 40px color-mix(in srgb, var(--c) 28%, transparent); }
+.bs-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.side-screen .clock { width: 58px; height: 58px; }
+.side-screen .clock::before { background: #0A1230; inset: 5px; }
+.side-screen .clock span { font-size: 21px; }
+.side-screen .amount { font-size: clamp(28px, 3vw, 38px); text-shadow: 0 0 22px rgba(245,184,65,.4); }
+.side-screen .leader { margin-top: 0; font-size: 13px; }
+.side-screen.flash { animation: bidRing .6s ease-out; }
+.side-screen.urgent { box-shadow: 0 0 0 2px rgba(240,68,82,.8), 0 18px 50px rgba(0,0,0,.6), 0 0 40px rgba(240,68,82,.35); }
+.side-screen.is-sold .label { color: var(--ok); font-weight: 800; }
+.side-screen.is-unsold .label { color: var(--live); font-weight: 800; }
+.side-screen.is-unsold .amount { color: var(--faint); text-shadow: none; text-decoration: line-through; }
+.ladder { list-style: none; margin: 6px 0 0; padding: 7px 0 0; border-top: 1px solid rgba(255,255,255,.08); display: grid; gap: 3px; font-size: 12px; }
+.ladder li { display: flex; align-items: center; gap: 7px; color: var(--faint); }
+.ladder li b { margin-left: auto; font-weight: 700; }
+.ladder li.top { color: var(--text); }
+.ladder li.top b { color: var(--accent); }
+
+/* the auctioneer's words, as a broadcast caption */
+.caption { grid-area: cap; position: relative; align-self: end; margin-bottom: 8px; padding: 9px 16px 11px; border-radius: 8px;
+  background: rgba(4,7,16,.88); border-left: 4px solid var(--accent); box-shadow: 0 10px 30px rgba(0,0,0,.45); }
+.caption::before { content: ''; position: absolute; left: -16px; bottom: 14px; border: 8px solid transparent; border-right: 8px solid var(--accent); }
+.caption-who { display: block; font-size: 10.5px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; color: var(--accent); }
+.caption p { font-size: 17px; font-weight: 600; line-height: 1.4; margin-top: 1px; color: #fff; }
+.fresh .caption p { animation: capIn .3s ease-out; }
+@keyframes capIn { from { opacity: 0; transform: translateY(4px); } }
+.pose-call .caption { border-left-color: var(--live); } .pose-call .caption::before { border-right-color: var(--live); }
+.pose-call .caption p { font-size: 21px; font-weight: 800; }
+.pose-sold .caption { border-left-color: var(--ok); background: rgba(6,30,18,.92); } .pose-sold .caption::before { border-right-color: var(--ok); }
+.pose-sold .caption p { font-size: 20px; font-weight: 800; }
+.pose-unsold .caption { border-left-color: var(--faint); } .pose-unsold .caption::before { border-right-color: var(--faint); }
+
+.deck { grid-area: deck; height: 18px; margin: 0 -22px; background: linear-gradient(180deg, #1C2240, #0E1224);
+  box-shadow: 0 -2px 0 var(--accent), 0 -2px 22px rgba(245,184,65,.5), 0 14px 30px rgba(0,0,0,.6); }
+
+/* the auctioneer figure */
+.auct-fig { width: 100%; height: 100%; stroke: none; fill: none; overflow: visible; filter: drop-shadow(0 10px 18px rgba(0,0,0,.55)); }
+.auct-fig .body { animation: breathe 4.5s ease-in-out infinite; transform-box: view-box; transform-origin: 80px 114px; }
+@keyframes breathe { 50% { transform: translateY(-1.2px) scale(1.006); } }
+.auct-fig .head { transform-box: view-box; transform-origin: 80px 74px; transition: transform .35s; }
+.auct-fig .mouth { transform-box: fill-box; transform-origin: center; }
+.talking .auct-fig .mouth { animation: talk .22s ease-in-out infinite alternate; }
+@keyframes talk { to { transform: scaleY(2.6) scaleX(.85); } }
+.auct-fig .arm-l, .auct-fig .arm-r { transform-box: view-box; transition: transform .3s cubic-bezier(.3,1.4,.5,1), opacity .15s; }
+.auct-fig .arm-l { transform-origin: 52px 88px; }
+.auct-fig .arm-r { transform-origin: 108px 88px; }
+.auct-fig .arm-l.point { opacity: 0; }
+.auct-fig .bang { opacity: 0; transform-box: fill-box; transform-origin: center; }
+/* poses */
+.pose-intro .arm-l.rest, .pose-ask .arm-l.rest, .pose-point .arm-l.rest { opacity: 0; }
+.pose-intro .arm-l.point, .pose-ask .arm-l.point, .pose-point .arm-l.point { opacity: 1; }
+.pose-intro .arm-l.point { transform: rotate(38deg); }
+.pose-ask .arm-l.point { transform: rotate(-14deg); }
+.pose-point .arm-l.point { transform: rotate(-4deg); }
+.pose-ask .auct-fig .head { transform: rotate(-7deg); }
+.pose-point .auct-fig .head { transform: rotate(-4deg); }
+.pose-call .arm-r { transform: rotate(-62deg); }
+.pose-call .auct-fig .head { transform: rotate(3deg); }
+.pose-unsold .auct-fig .head { transform: rotate(5deg) translateY(1px); }
+.fresh.pose-ask .arm-l.point, .fresh.pose-point .arm-l.point, .fresh.pose-intro .arm-l.point { animation: pointIn .4s cubic-bezier(.3,1.5,.5,1); }
+@keyframes pointIn { from { transform: rotate(60deg); opacity: 0; } }
+.fresh.pose-call .arm-r { animation: gavelUp .35s cubic-bezier(.3,1.5,.5,1); }
+@keyframes gavelUp { from { transform: rotate(0); } }
+.fresh.pose-sold .arm-r { animation: strike .5s cubic-bezier(.6,0,.4,1); }
+@keyframes strike { 0% { transform: rotate(-75deg); } 55% { transform: rotate(-80deg); } 80% { transform: rotate(10deg); } 100% { transform: rotate(0); } }
+.fresh.pose-sold .bang { animation: bang .6s .38s ease-out; }
+@keyframes bang { 0% { opacity: 1; transform: scale(.3); } 100% { opacity: 0; transform: scale(2.6); } }
+.hall.paused .auct-fig .body { animation-play-state: paused; }
+
+/* the floor: two rows of franchise tables on the ballroom carpet */
+.floor { position: relative; z-index: 1; display: grid; gap: 6px; padding: 18px 14px 14px;
+  background:
+    radial-gradient(60% 80% at 50% 0%, rgba(245,184,65,.06), transparent 70%),
+    repeating-linear-gradient(135deg, rgba(255,255,255,.018) 0 10px, transparent 10px 20px),
+    linear-gradient(180deg, #1A1238 0%, #120D29 100%); }
+.tbl-row { display: flex; justify-content: center; gap: 2.2em; }
+.tbl-row.back { font-size: 8.4px; gap: 3em; }
+.tbl-row.front { font-size: 10.2px; }
+
+.tbl { position: relative; width: 15em; display: flex; flex-direction: column; align-items: center; padding-top: 5em; }
+.tbl-top { position: relative; width: 15em; height: 4.6em; clip-path: polygon(7% 0, 93% 0, 100% 100%, 0 100%);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--c) 78%, #fff 10%), var(--c) 55%, color-mix(in srgb, var(--c) 60%, #000)); }
+.standee { position: absolute; left: 50%; top: .3em; transform: translateX(-50%); }
+.standee .badge.sm { --s: 3.2em; }
+.laptop { position: absolute; bottom: .9em; width: 2.6em; height: 1.7em; border-radius: .2em; background: linear-gradient(180deg, #CFE3FF, #7FA6E0);
+  box-shadow: 0 0 .8em rgba(160,200,255,.7); border: .2em solid #1B2133; }
+.laptop.a { left: 18%; } .laptop.b { right: 18%; }
+.seats { position: relative; z-index: 2; display: flex; justify-content: center; gap: .5em; margin-top: -2em; }
+.person { position: relative; width: 4.2em; height: 4.4em; }
+.person .head { position: absolute; top: 0; left: 50%; width: 2em; height: 2.2em; margin-left: -1em; border-radius: 50% 50% 46% 46%;
+  background: radial-gradient(circle at 40% 30%, #3A2C22, #1B130E 70%); }
+.person .torso { position: absolute; bottom: 0; left: 0; width: 4.2em; height: 2.7em; border-radius: 1.8em 1.8em .4em .4em;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--c) 92%, #fff 8%), color-mix(in srgb, var(--c) 70%, #000));
+  box-shadow: inset 0 .3em 0 color-mix(in srgb, var(--c2) 80%, transparent); }
+.person.p1 .torso { background: linear-gradient(180deg, #2A3352, #161C30); box-shadow: inset 0 .3em 0 rgba(255,255,255,.08); } /* the owner in a suit */
+.chair { width: 4.2em; height: 3.4em; border-radius: 1.2em 1.2em .3em .3em; background: linear-gradient(180deg, #2A2F48, #171A2C); }
+.paddle { position: absolute; z-index: 3; top: -.2em; left: 50%; width: 3.8em; margin-left: -1.9em; display: grid; justify-items: center;
+  opacity: 0; transform: translateY(5em); pointer-events: none; }
+.paddle-head { width: 3.8em; height: 3.8em; border-radius: 50%; display: grid; place-items: center; background: #fff;
+  box-shadow: 0 0 0 .25em var(--c), 0 .4em 1em rgba(0,0,0,.5); }
+.paddle-head .badge.sm { --s: 3.1em; box-shadow: none; }
+.paddle-stick { width: .55em; height: 5em; margin-top: -.1em; border-radius: .2em; background: linear-gradient(90deg, #A06A33, #6E431B); }
+.tbl.lead .paddle { opacity: 1; transform: rotate(-8deg); }
+.tbl.lead .paddle-head { box-shadow: 0 0 0 .25em var(--c), 0 0 2em color-mix(in srgb, var(--c) 70%, #fff); }
+.tbl.raise .paddle { animation: paddleUp .55s cubic-bezier(.3,1.6,.5,1); }
+@keyframes paddleUp { 0% { opacity: 0; transform: translateY(5em); } 60% { opacity: 1; transform: translateY(-1em) rotate(-14deg); } }
+.plate { position: relative; z-index: 2; display: flex; align-items: baseline; justify-content: center; gap: 5px; margin-top: 5px; max-width: 100%;
+  padding: 2px 8px; border-radius: 6px; background: rgba(4,7,16,.7); font-size: 11px; white-space: nowrap; }
+.plate b { font-size: 12px; font-weight: 800; color: #fff; }
+.plate .own { color: var(--dim); overflow: hidden; text-overflow: ellipsis; }
+.plate .you { font-size: 9px; font-weight: 800; padding: 0 4px; border-radius: 3px; background: var(--accent); color: var(--accent-ink); }
+.tbl.me .plate { box-shadow: 0 0 0 1.5px var(--accent); }
+.tbl.vacant { opacity: .45; }
+.tbl.vacant .tbl-top { background: linear-gradient(180deg, #2C3350, #1C2238); }
+/* spotlight on the table the auctioneer is asking, and on the winner */
+.spot { position: absolute; z-index: 0; inset: -40% -25% 0; pointer-events: none; opacity: 0; transition: opacity .3s;
+  background: radial-gradient(ellipse 45% 55% at 50% 62%, rgba(255,246,215,.3), transparent 72%); }
+.tbl.asked .spot, .tbl.won .spot { opacity: 1; }
+.tbl.won .spot { background: radial-gradient(ellipse 45% 55% at 50% 62%, color-mix(in srgb, var(--c) 55%, transparent), transparent 72%); }
+.tbl.won .person { animation: cheer .5s ease-in-out 4 alternate; }
+.tbl.won .person.p1 { animation-delay: .12s; }
+.tbl.won .person.p2 { animation-delay: .24s; }
+@keyframes cheer { to { transform: translateY(-.7em); } }
+.ask-mark { position: absolute; z-index: 4; top: 1em; right: 1.2em; width: 22px; height: 22px; border-radius: 50%; display: none; place-items: center;
+  font-size: 13px; font-weight: 800; background: #F4F6FB; color: #0A0F1E; box-shadow: 0 4px 10px rgba(0,0,0,.4); }
+.tbl.asked .ask-mark { display: grid; animation: askBob 1s ease-in-out infinite; }
+@keyframes askBob { 50% { transform: translateY(-4px); } }
+.tbl-call { position: absolute; z-index: 5; top: -2px; left: 50%; transform: translateX(-50%); white-space: nowrap;
+  padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 800; background: var(--accent); color: var(--accent-ink);
+  animation: callPop 1.6s ease-out forwards; pointer-events: none; }
+@keyframes callPop { 0% { transform: translate(-50%, 10px) scale(.6); opacity: 0; } 15% { transform: translate(-50%, 0) scale(1.1); opacity: 1; } 75% { opacity: 1; } 100% { transform: translate(-50%, -12px); opacity: 0; } }
+
+/* purse-remaining board */
+.purse-board { display: flex; align-items: stretch; gap: 10px; padding: 10px 14px; border-top: 1px solid var(--border); background: #070B17; }
+.pb-title { flex: none; align-self: center; width: 70px; font-size: 10.5px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: var(--accent); line-height: 1.3; }
+.pb-list { flex: 1; display: flex; gap: 6px; overflow-x: auto; scrollbar-width: thin; }
+.pb-cell { flex: 1 0 auto; min-width: 118px; max-width: 190px; display: grid; grid-template-columns: auto 1fr; grid-template-areas: "logo id" "logo money" "sub sub";
+  column-gap: 8px; padding: 6px 10px; border-radius: 8px; background: var(--surface); border-top: 3px solid var(--c); font-size: 12px; }
+.pb-cell .badge { grid-area: logo; align-self: center; --s: 26px; }
+.pb-cell b { grid-area: id; font-weight: 800; }
+.pb-money { grid-area: money; font-weight: 800; color: var(--accent); font-size: 14px; }
+.pb-sub { grid-area: sub; color: var(--faint); font-size: 11px; white-space: nowrap; }
+.pb-cell.lead { background: color-mix(in srgb, var(--c) 18%, var(--surface)); }
+.pb-cell.me { box-shadow: inset 0 0 0 1.5px var(--accent); }
+
+/* the paddle button stays in view at the bottom of the screen while the hall is on screen */
+.hall-action { position: sticky; bottom: 0; z-index: 10; padding: 10px 16px 12px; border-top: 1px solid var(--border);
+  background: rgba(10,15,30,.94); backdrop-filter: blur(10px); }
+.hall-action .banner { margin: 0 0 8px; }
+.hall-action .bid-btn { margin-top: 0; }
+.hall-action .bid-hint { margin-top: 6px; }
+.hall-action .rtm-panel, .hall-action .join-strip { margin-top: 0; }
+.hall-host { padding: 0 16px 14px; }
+.hall-host .host-bar { margin-top: 0; }
+.paddle-btn { display: flex; align-items: center; justify-content: center; gap: 10px; height: 56px; font-size: 18px; }
+.pb-icon { width: 20px; height: 26px; position: relative; flex: none; }
+.pb-icon::before { content: ''; position: absolute; top: 0; left: 0; width: 20px; height: 20px; border-radius: 50%; background: currentColor; }
+.pb-icon::after { content: ''; position: absolute; top: 17px; left: 8px; width: 4px; height: 9px; border-radius: 1px; background: currentColor; }
+.paddle-btn.asked:not(:disabled) { animation: askedBtn 1s ease-in-out infinite; }
+@keyframes askedBtn { 50% { box-shadow: 0 0 0 6px rgba(245,184,65,.3), 0 6px 18px rgba(245,184,65,.3); } }
+
+@media (max-width: 900px) {
+  .stage-set { grid-template-columns: 120px minmax(0, 1fr); grid-template-areas: "led led" "pod bid" "cap cap" "deck deck"; padding: 22px 14px 0; gap: 10px; }
+  .auctioneer { width: 120px; height: 134px; }
+  .side-screen { transform: none; align-self: end; margin-bottom: 4px; }
+  .caption::before { display: none; }
+  .deck { margin: 0 -14px; }
+}
+@media (max-width: 600px) {
+  .hall-top { flex-wrap: wrap; padding: 10px 12px; }
+  .led { min-height: 0; }
+  .led-body { grid-template-columns: 92px minmax(0, 1fr); gap: 12px; padding: 10px; }
+  .led-photo { width: 92px; height: 112px; }
+  .led .lot-name { font-size: 21px; }
+  .led .lot-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .led .lot-stats > div { padding: 6px 8px; }
+  .led-brand { font-size: 9.5px; padding: 5px 10px; }
+  .caption p { font-size: 15px; }
+  .pose-call .caption p, .pose-sold .caption p { font-size: 17px; }
+  .floor { padding: 14px 6px 10px; }
+  .tbl-row.back { font-size: 4.1px; gap: 1.6em; }
+  .tbl-row.front { font-size: 4.6px; gap: 1.6em; }
+  .plate { font-size: 9px; padding: 1px 4px; gap: 3px; flex-direction: column; align-items: center; gap: 0; }
+  .plate b { font-size: 10px; }
+  .plate .own { max-width: 64px; }
+  .ask-mark { width: 18px; height: 18px; font-size: 11px; top: 0; }
+  .tbl-call { font-size: 10px; }
+  .purse-board { padding: 8px 10px; }
+  .pb-title { display: none; }
+  .pb-cell { min-width: 104px; }
+  .hall-action { padding: 8px 12px 10px; }
+  .paddle-btn { height: 52px; font-size: 16px; }
+  .hall-host { padding: 0 12px 12px; }
+}
+@media (prefers-reduced-motion: reduce) { .tbl-call { display: none; } .rig i::after { display: none; } }
+
+/* ---------- broadcast animations (auction hall) ---------- */
+/* Player reveal: a gold wipe crosses the LED wall, then the photo, name, tags and stats come in one after another. */
+.led-wipe { position: absolute; z-index: 3; inset: 0; pointer-events: none; transform: translateX(-110%);
+  background: linear-gradient(100deg, transparent 0 28%, var(--accent-2) 28% 36%, var(--accent) 36% 50%, #FFE7B0 50% 53%, var(--accent) 53% 62%, transparent 62%);
+  animation: wipe .8s cubic-bezier(.6,0,.3,1) forwards; }
+@keyframes wipe { to { transform: translateX(110%); } }
+.led.enter .led-body { animation: none; }
+.led.enter .led-brand { animation: brandIn .4s .2s ease-out backwards; }
+@keyframes brandIn { from { transform: translateY(-100%); opacity: 0; } }
+.led.enter .led-photo { animation: photoReveal .6s .35s cubic-bezier(.2,.9,.3,1) backwards; }
+@keyframes photoReveal { from { clip-path: inset(0 100% 0 0); transform: translateX(-14px); filter: brightness(2.2); } to { clip-path: inset(0 0 0 0); } }
+.led.enter .lot-name { animation: nameReveal .55s .5s ease-out backwards; }
+@keyframes nameReveal { from { clip-path: inset(-20% 100% -20% 0); transform: translateX(-12px); } to { clip-path: inset(-20% -10% -20% 0); } }
+.led.enter .tags > *, .led.enter .lot-stats > div { animation: popIn .35s ease-out backwards; }
+.led.enter .tags > :nth-child(1) { animation-delay: .75s; } .led.enter .tags > :nth-child(2) { animation-delay: .82s; }
+.led.enter .tags > :nth-child(3) { animation-delay: .89s; } .led.enter .tags > :nth-child(4) { animation-delay: .96s; }
+.led.enter .tags > :nth-child(n+5) { animation-delay: 1.03s; }
+.led.enter .lot-stats > :nth-child(1) { animation-delay: 1s; } .led.enter .lot-stats > :nth-child(2) { animation-delay: 1.08s; }
+.led.enter .lot-stats > :nth-child(3) { animation-delay: 1.16s; } .led.enter .lot-stats > :nth-child(n+4) { animation-delay: 1.24s; }
+@keyframes popIn { from { opacity: 0; transform: translateY(8px) scale(.96); } }
+
+/* Each new bid: the amount ticks up, the leading team slides in, the newest bid joins the list. */
+.side-screen .leader.swap, .ladder li.new { animation: swapIn .35s ease-out; }
+@keyframes swapIn { from { transform: translateY(10px); opacity: 0; } }
+.pose-call .side-screen .amount { animation: callBeat .6s ease-in-out infinite alternate; }
+@keyframes callBeat { to { color: #FF8A94; text-shadow: 0 0 26px rgba(240,68,82,.5); } }
+
+/* The hammer: white flash, SOLD slams onto the wall, the logo spins in, the price counts up; the hall shakes. */
+.led-result .lr-word { transform: rotate(-4deg); }
+.led-result .lr-logo { display: inline-block; }
+.led.hammer .led-result { animation: none; }
+.led.hammer .led-result::before { content: ''; position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; animation: whiteFlash .55s ease-out; }
+@keyframes whiteFlash { 0% { opacity: .95; } 100% { opacity: 0; } }
+.led.hammer .lr-word { animation: slam .45s cubic-bezier(.3,1.6,.5,1) backwards; }
+@keyframes slam { from { transform: scale(3.2) rotate(-12deg); opacity: 0; } }
+.led.hammer .lr-logo { animation: logoSpin .8s .25s ease-out backwards; }
+@keyframes logoSpin { from { transform: perspective(400px) rotateY(540deg) scale(.4); opacity: 0; } }
+.led.hammer .lr-price { animation: popIn .35s .3s ease-out backwards; }
+.led.hammer .lr-team { animation: popIn .4s .5s ease-out backwards; }
+.lr-record { margin-top: 4px; padding: 3px 12px; border-radius: 999px; background: #fff; color: #0A0F1E; font-size: 12px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
+.led.hammer .lr-record { animation: popIn .4s 1.1s ease-out backwards; }
+.arena.shake { animation: shake .45s .38s ease-out; }
+@keyframes shake { 20% { transform: translate(-4px, 2px); } 40% { transform: translate(4px, -2px); } 60% { transform: translate(-2px, 1px); } 80% { transform: translate(1px, 0); } }
+/* UNSOLD: a red rubber stamp over the greyed-out player. */
+.led.is-unsold .led-result { background: rgba(8,12,26,.5); }
+.led.is-unsold .led-photo, .led.is-unsold .led-info { filter: grayscale(1) brightness(.55); }
+.led.is-unsold .lr-word { color: #FF6B76; border: 6px solid #FF6B76; border-radius: 12px; padding: 4px 24px; transform: rotate(-10deg); text-shadow: none; background: rgba(0,0,0,.3); }
+.led.hammer.is-unsold .lr-word { animation: stampDown .4s cubic-bezier(.3,1.6,.5,1) backwards; }
+@keyframes stampDown { from { transform: rotate(-10deg) scale(2.6); opacity: 0; } }
+
+/* Purse board: after a sale the buyer's purse counts down and the cell flashes. */
+.pb-cell.spent { animation: spentFlash 1.6s .6s ease-out backwards; }
+@keyframes spentFlash { 0% { background: color-mix(in srgb, var(--c) 55%, var(--surface)); box-shadow: 0 0 22px color-mix(in srgb, var(--c) 60%, transparent); } }
+
+/* Right to Match: a card in the old team's colours flips up across the bottom of the LED wall. */
+.led-rtm { position: absolute; z-index: 2; left: 0; right: 0; bottom: 0; display: flex; align-items: center; gap: 10px; padding: 8px 14px;
+  background: linear-gradient(90deg, var(--c), color-mix(in srgb, var(--c) 45%, #000)); color: var(--ink); }
+.led-rtm span { display: grid; font-size: 13px; line-height: 1.25; }
+.led-rtm span b { font-size: 11px; letter-spacing: .14em; text-transform: uppercase; }
+.led-rtm-price { margin-left: auto; font-size: 22px; font-weight: 900; }
+.led-rtm.flip { animation: rtmCard .6s cubic-bezier(.2,.9,.3,1.2); transform-origin: 50% 100%; }
+@keyframes rtmCard { from { transform: perspective(700px) rotateX(85deg); opacity: 0; } }
+
+/* The TV close-up: the camera cuts to the bidding table (or the buyer's table, celebrating) for a moment. */
+.cam-cut { position: absolute; z-index: 6; right: 18px; bottom: 18px; width: 300px; overflow: hidden; pointer-events: none; border-radius: 10px;
+  border: 3px solid #05070E; box-shadow: 0 0 0 1px rgba(255,255,255,.14), 0 20px 50px rgba(0,0,0,.65);
+  animation: camLife 2s ease-in-out forwards; }
+.cam-cut.won { animation-duration: 3s; animation-delay: .45s; animation-fill-mode: both; }
+@keyframes camLife { 0% { opacity: 0; transform: translateX(40px); } 10% { opacity: 1; transform: none; } 86% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateX(40px); } }
+.cam-view { height: 190px; display: grid; place-items: end center; overflow: hidden; font-size: 15px;
+  background: radial-gradient(55% 70% at 50% 30%, rgba(255,246,215,.22), transparent 70%), linear-gradient(180deg, #1D1640, #110C26); }
+.cam-view .tbl { margin-bottom: -.4em; animation: camPush 2s ease-out forwards; transform-origin: 50% 70%; }
+.cam-cut.won .cam-view .tbl { animation-duration: 3s; }
+@keyframes camPush { from { transform: scale(1.14); } to { transform: scale(1); } }
+.cam-view .plate, .cam-view .spot, .cam-view .ask-mark, .cam-view .tbl-call { display: none; }
+.cam-tag { position: absolute; top: 8px; left: 8px; z-index: 2; display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px; border-radius: 4px;
+  background: rgba(0,0,0,.65); font-size: 10px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; }
+.cam-tag i { width: 7px; height: 7px; border-radius: 50%; background: var(--live); animation: pulse 1s infinite; }
+.cam-lower { display: flex; align-items: center; gap: 8px; padding: 7px 10px; font-size: 13px;
+  background: linear-gradient(90deg, var(--c), color-mix(in srgb, var(--c) 50%, #000)); color: var(--ink); }
+.cam-lower b { text-transform: uppercase; letter-spacing: .1em; font-size: 11px; }
+.cam-lower span { margin-left: auto; font-weight: 900; font-size: 17px; }
+@media (max-width: 600px) {
+  .cam-cut { right: 8px; bottom: 8px; width: 180px; }
+  .cam-view { height: 118px; font-size: 9px; }
+  .cam-lower { font-size: 11px; padding: 5px 8px; }
+  .cam-lower span { font-size: 14px; }
+  .led-rtm-price { font-size: 17px; }
+}
+@media (prefers-reduced-motion: reduce) { .cam-cut, .led-wipe { display: none; } }

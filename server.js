@@ -12,6 +12,9 @@ const io = new Server(server, { perMessageDeflate: { threshold: 2048 } }); // th
 // Player photos never change for a given name, so browsers may keep them for a week.
 app.use('/players', express.static(path.join(__dirname, 'public', 'players'), { maxAge: '7d' }));
 app.use(express.static(path.join(__dirname, 'public')));
+// Three.js for the 3D auction arena (public/arena), served from the installed package; the browser only loads it in 3D mode.
+app.use('/vendor/three/build', express.static(path.join(__dirname, 'node_modules', 'three', 'build'), { maxAge: '7d' }));
+app.use('/vendor/three/addons', express.static(path.join(__dirname, 'node_modules', 'three', 'examples', 'jsm'), { maxAge: '7d' }));
 
 const rooms = new Map();
 
@@ -58,6 +61,7 @@ function createRoom(sport) {
     removedTeams: [], // teams the host removed after the auction: they keep their squads but sit out rankings and trades
     rtmCards: 0, rtmLeft: {}, rtm: null, // Right to Match: cards per team, cards left, decision in progress
     lot: null, bid: null, leader: null, timeLeft: 0, status: 'idle', // live | rtm | closed
+    bids: [], lotNo: 0, newSet: false, // this lot's bids in order, its number, and whether it opens a new set (for the auctioneer)
     result: null, paused: false, log: [], interval: null, nextTimer: null, cleanupTimer: null
   };
   resetTeams(room);
@@ -107,6 +111,7 @@ function publicState(room) {
       xi: room.xi[t.id], rtmLeft: room.rtmLeft[t.id], ...(room.removedTeams.includes(t.id) ? { removed: true } : {})
     })),
     lot: room.lot, bid: room.bid, leader: room.leader, timeLeft: room.timeLeft,
+    bids: room.bids.slice(-8), lotNo: room.lotNo, newSet: room.newSet,
     status: room.status, result: room.result, paused: room.paused, rtm: room.rtm, ranking: room.ranking,
     trades: room.trades.slice(-40), tradeOpen: room.tradeOpen,
     nextBid: room.lot ? nextBid(room) : null,
@@ -149,8 +154,10 @@ function nextLot(room) {
     addLog(room, 'Unsold players are back for a second round.', 'host');
   }
   if (!room.queue.length) return finish(room);
+  const prevSet = room.lot?.set;
   room.lot = room.queue.shift();
-  room.bid = null; room.leader = null; room.result = null;
+  room.lotNo += 1; room.newSet = room.lot.set !== prevSet;
+  room.bid = null; room.leader = null; room.result = null; room.bids = [];
   room.timeLeft = room.bidSeconds; room.status = 'live';
   broadcast(room);
 }
@@ -305,13 +312,13 @@ function releaseTeam(room, teamId, why) {
   room.xi[teamId] = { xi: [], impact: null };
   room.rtmLeft[teamId] = room.rtmCards;
   if (room.status === 'live' && room.leader === teamId) {
-    room.bid = null; room.leader = null; room.timeLeft = room.bidSeconds;
+    room.bid = null; room.leader = null; room.bids = []; room.timeLeft = room.bidSeconds;
     addLog(room, `Bidding on ${room.lot.name} restarts because ${teamId} is out`, 'host');
   } else if (room.status === 'rtm' && room.rtm.team === teamId) {
     addLog(room, `${teamId} is out, so RTM is off`, 'rtm');
     sell(room, room.rtm.winner, room.rtm.price);
   } else if (room.status === 'rtm' && room.rtm.winner === teamId) {
-    room.rtm = null; room.status = 'live'; room.bid = null; room.leader = null; room.timeLeft = room.bidSeconds;
+    room.rtm = null; room.status = 'live'; room.bid = null; room.leader = null; room.bids = []; room.timeLeft = room.bidSeconds;
     addLog(room, `Bidding on ${room.lot.name} restarts because ${teamId} is out`, 'host');
   }
 }
@@ -480,6 +487,7 @@ io.on('connection', socket => {
     const err = canBid(r, m.teamId); if (err) return socket.emit('toast', err);
     r.bid = nextBid(r);
     r.leader = m.teamId; r.timeLeft = r.bidSeconds;
+    r.bids.push({ teamId: m.teamId, amount: r.bid });
     addLog(r, `${m.teamId} bid ${money(r)(r.bid)} for ${r.lot.name}`, 'bid', { teamId: m.teamId, name: m.name });
     broadcast(r);
   });
